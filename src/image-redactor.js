@@ -12,6 +12,7 @@
     this.operations = [];
     this.redoStack = [];
     this.hasImage = false;
+    this.showingOriginal = false;
     this.onStateChange = null;
   }
 
@@ -155,18 +156,42 @@
     this.notify();
   };
 
-  ImageRedactor.prototype.render = function (previewOp) {
+  ImageRedactor.prototype.setShowingOriginal = function (flag) {
+    if (!this.hasImage) return;
+    this.showingOriginal = Boolean(flag);
+    this.render();
+  };
+
+  ImageRedactor.prototype.render = function (previewOp, hoverCursor) {
     if (!this.hasImage) return;
     var w = this.canvas.width;
     var h = this.canvas.height;
     this.ctx.clearRect(0, 0, w, h);
     this.ctx.drawImage(this.sourceCanvas, 0, 0);
 
-    for (var i = 0; i < this.operations.length; i++) {
-      this.applyOperation(this.operations[i], false);
+    if (!this.showingOriginal) {
+      for (var i = 0; i < this.operations.length; i++) {
+        this.applyOperation(this.operations[i], false);
+      }
+      if (previewOp) {
+        this.applyOperation(previewOp, true);
+      }
     }
-    if (previewOp) {
-      this.applyOperation(previewOp, true);
+
+    if (hoverCursor && !this.showingOriginal) {
+      this.ctx.save();
+      this.ctx.beginPath();
+      this.ctx.arc(hoverCursor.x, hoverCursor.y, hoverCursor.radius, 0, Math.PI * 2);
+      this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      this.ctx.lineWidth = Math.max(2, Math.round(w / 420));
+      this.ctx.stroke();
+      this.ctx.beginPath();
+      this.ctx.arc(hoverCursor.x, hoverCursor.y, hoverCursor.radius, 0, Math.PI * 2);
+      this.ctx.setLineDash([4, 4]);
+      this.ctx.strokeStyle = '#0f766e';
+      this.ctx.lineWidth = Math.max(1.5, Math.round(w / 520));
+      this.ctx.stroke();
+      this.ctx.restore();
     }
   };
 

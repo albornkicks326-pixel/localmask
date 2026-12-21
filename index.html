@@ -27,6 +27,7 @@
           <span class="privacy-dot" aria-hidden="true"></span>
           <span data-i18n="offlineBadge">100% 本地处理 · 零网络请求</span>
         </span>
+        <button id="theme-toggle" class="btn-ghost" type="button" data-i18n="themeDark">深色</button>
         <button id="lang-toggle" class="btn-ghost" type="button">EN / 中</button>
       </div>
     </header>
@@ -56,6 +57,7 @@
         </div>
 
         <div class="toolbar-group">
+          <button id="btn-compare" class="btn" type="button" disabled data-i18n="compareBtn">按住对比原图</button>
           <button id="btn-undo" class="btn" type="button" disabled data-i18n="undoBtn">撤销</button>
           <button id="btn-redo" class="btn" type="button" disabled data-i18n="redoBtn">重做</button>
           <button id="btn-clear-img" class="btn" type="button" disabled data-i18n="clearBtn">清空遮罩</button>
@@ -112,6 +114,8 @@
           <div class="text-card-header">
             <span class="text-card-title" data-i18n="rawTitle">原始文本 / 日志 / 配置</span>
             <div class="toolbar-group">
+              <input id="text-file-input" type="file" accept=".txt,.log,.env,.json,.md,.yaml,.yml,.conf,.ini,.csv" hidden />
+              <button id="btn-import-text" class="btn btn-chip" type="button" data-i18n="importTextBtn">导入文件</button>
               <button id="btn-sample-text" class="btn btn-chip" type="button" data-i18n="sampleTextBtn">填入示例</button>
               <button id="btn-clear-text" class="btn btn-chip" type="button" data-i18n="clearTextBtn">清空</button>
             </div>
@@ -124,9 +128,11 @@
             <span class="text-card-title" data-i18n="outputTitle">脱敏结果（可直接复制分享）</span>
             <div class="toolbar-group">
               <span id="redact-count" class="stat-pill">0 处</span>
+              <button id="btn-download-text" class="btn btn-chip" type="button" data-i18n="downloadTextBtn">导出 TXT</button>
               <button id="btn-copy-text" class="btn btn-primary btn-chip" type="button" data-i18n="copyTextBtn">复制结果</button>
             </div>
           </div>
+          <div id="rule-breakdown" class="rule-breakdown" aria-live="polite"></div>
           <textarea id="text-output" class="text-area" readonly></textarea>
         </div>
       </div>

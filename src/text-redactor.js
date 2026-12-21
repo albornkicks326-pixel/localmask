@@ -42,6 +42,8 @@
       id: 'apiKey',
       priority: 1,
       patterns: [
+        // PEM private key blocks
+        /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
         // OpenAI / Anthropic / common sk- keys
         /\bsk-[A-Za-z0-9_-]{16,}\b/g,
         // GitHub tokens
@@ -50,12 +52,24 @@
         /\bAKIA[0-9A-Z]{16}\b/g,
         // Google API Key
         /\bAIza[0-9A-Za-z_-]{35}\b/g,
+        // JWT tokens
+        /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+        // URL credentials (https://user:pass@host)
+        /(\bhttps?:\/\/[^:\s/@]+:)([^@\s/]+)(@)/gi,
         // Bearer tokens
         /\b(Bearer\s+)([A-Za-z0-9._~+/=-]{16,})/gi,
-        // Key-value secrets such as api_key=..., token: "..."
-        /\b((?:api[_-]?key|access[_-]?token|secret[_-]?key|secret|token|password|passwd|pwd)\s*[:=]\s*["']?)([^\s"',;]{6,})(["']?)/gi
+        // Key-value secrets including prefixed env vars such as DB_PASSWORD=..., OPENAI_API_KEY=...
+        /(?<![A-Za-z0-9_])([A-Za-z0-9_]*(?:api[_-]?key|access[_-]?token|secret[_-]?key|auth[_-]?token|private[_-]?key|secret|token|password|passwd|pwd)\s*[:=]\s*["']?)([^\s"',;]{4,})(["']?)/gi
       ],
       format: function (match, style, groups) {
+        if (match.indexOf('-----BEGIN ') === 0) {
+          return style === 'redacted'
+            ? '[PRIVATE_KEY]'
+            : '-----BEGIN PRIVATE KEY-----\n[REDACTED]\n-----END PRIVATE KEY-----';
+        }
+        if (groups && groups.length >= 3 && /^https?:\/\//i.test(groups[0])) {
+          return groups[0] + (style === 'redacted' ? '[REDACTED]' : '****') + groups[2];
+        }
         if (groups && groups.length >= 2 && /^Bearer\s+/i.test(groups[0])) {
           var token = groups[1];
           return groups[0] + (style === 'redacted' ? '[REDACTED]' : maskKeepEnds(token, 4, 4));
@@ -65,6 +79,9 @@
           var secretVal = groups[1];
           var suffix = groups[2] || '';
           return prefix + (style === 'redacted' ? '[REDACTED]' : maskKeepEnds(secretVal, 2, 2)) + suffix;
+        }
+        if (match.indexOf('eyJ') === 0) {
+          return style === 'redacted' ? '[JWT]' : maskKeepEnds(match, 6, 4);
         }
         return style === 'redacted' ? '[REDACTED]' : maskKeepEnds(match, 4, 4);
       }

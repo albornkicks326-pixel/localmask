@@ -18,6 +18,30 @@
   --font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, monospace;
   --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.06);
   --shadow-md: 0 8px 24px rgba(24, 24, 27, 0.08);
+  --stage-bg: #efece4;
+  --stage-dot: #cbc4b5;
+  --surface-muted: #faf9f6;
+  --surface-readonly: #fcfbf8;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #121316;
+  --bg-surface: #1b1d22;
+  --bg-subtle: #252830;
+  --border-color: #2f333d;
+  --border-strong: #464c5a;
+  --ink-primary: #f4f4f5;
+  --ink-secondary: #a1a1aa;
+  --ink-muted: #71717a;
+  --accent: #14b8a6;
+  --accent-hover: #0d9488;
+  --accent-soft: rgba(20, 184, 166, 0.14);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+  --stage-bg: #16181d;
+  --stage-dot: #2b2f3a;
+  --surface-muted: #22252c;
+  --surface-readonly: #181a1f;
 }
 
 *,
@@ -242,7 +266,7 @@ button {
 
 .btn:hover:not(:disabled) {
   border-color: var(--border-strong);
-  background: #faf9f6;
+  background: var(--surface-muted);
 }
 
 .btn:active:not(:disabled) {
@@ -294,8 +318,8 @@ button {
 .canvas-stage {
   position: relative;
   min-height: 460px;
-  background-color: #efece4;
-  background-image: radial-gradient(#cbc4b5 1px, transparent 1px);
+  background-color: var(--stage-bg);
+  background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
   background-size: 18px 18px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
@@ -400,7 +424,7 @@ button {
   border: 1px solid var(--border-color);
   border-radius: 999px;
   font-size: 12.5px;
-  background: #faf9f6;
+  background: var(--surface-muted);
   user-select: none;
 }
 
@@ -432,7 +456,30 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  background: #faf9f6;
+  background: var(--surface-muted);
+}
+
+.rule-breakdown {
+  display: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 15px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--surface-readonly);
+}
+
+.rule-breakdown.is-visible {
+  display: flex;
+}
+
+.breakdown-pill {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
 }
 
 .text-card-title {
@@ -464,7 +511,7 @@ button {
 }
 
 .text-area[readonly] {
-  background: #fcfbf8;
+  background: var(--surface-readonly);
   color: var(--ink-primary);
 }
 
@@ -495,7 +542,7 @@ button {
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-size: 12.5px;
-  background: #faf9f6;
+  background: var(--surface-muted);
 }
 
 .toast {

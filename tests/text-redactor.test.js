@@ -12,22 +12,35 @@ function runTests() {
     'phone=+86 138-0013-8000',
     'OPENAI_API_KEY=sk-proj-9f8e7d6c5b4a3210fedcba987654',
     'GITHUB_TOKEN=ghp_1234567890abcdefghijklmnopqr',
+    'DB_PASSWORD=superSecretPass99',
+    'url=https://admin:myPass123@internal.example.com/db',
     'id=11010119920518431X',
     'card=6222 0202 0011 2230',
     'ip=192.168.10.42'
   ].join('\n');
 
   const masked = redactText(sample, { style: 'mask' });
-  assert.strictEqual(masked.totalCount, 7);
+  assert.strictEqual(masked.totalCount, 9);
+  assert.strictEqual(masked.countsByRule.apiKey, 4);
   assert(!masked.output.includes('alex.chen@example.com'));
   assert(masked.output.includes('al***@example.com'));
   assert(!masked.output.includes('138-0013-8000'));
   assert(masked.output.includes('+86 138****8000'));
   assert(!masked.output.includes('9f8e7d6c5b4a3210'));
+  assert(masked.output.includes('OPENAI_API_KEY=sk'));
   assert(!masked.output.includes('ghp_1234567890abcdefghijklmnopqr'));
+  assert(!masked.output.includes('superSecretPass99'));
+  assert(masked.output.includes('DB_PASSWORD=su'));
+  assert(!masked.output.includes('myPass123'));
+  assert(masked.output.includes('https://admin:****@internal.example.com/db'));
   assert(!masked.output.includes('11010119920518431X'));
   assert(!masked.output.includes('0011'));
   assert(masked.output.includes('192.168.*.*'));
+
+  // 2b. PEM private key redaction
+  const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAtest\n-----END RSA PRIVATE KEY-----';
+  const pemMasked = redactText(pem, { style: 'redacted' });
+  assert.strictEqual(pemMasked.output, '[PRIVATE_KEY]');
 
   // 3. Redacted tag mode
   const tagged = redactText('contact: dev@company.io / 10.0.0.1', { style: 'redacted' });

@@ -15,6 +15,9 @@
       modeBlur: '高斯模糊',
       modeBlack: '纯黑遮罩',
       strengthLabel: '强度',
+      themeDark: '深色',
+      themeLight: '浅色',
+      compareBtn: '按住对比原图',
       undoBtn: '撤销',
       redoBtn: '重做',
       clearBtn: '清空遮罩',
@@ -22,24 +25,29 @@
       downloadBtn: '下载 PNG',
       emptyTitle: '拖入截图，或直接 Ctrl+V 粘贴图片',
       emptyDesc: '所有图像处理仅在当前浏览器 Canvas 内完成，断网也能安全使用，不上传任何像素数据。',
-      imageHint: '提示：支持拖拽图片、Ctrl+V 粘贴截图、Ctrl+Z 撤销',
+      imageHint: '快捷键：B 框选 / P 画笔 · 1 马赛克 / 2 模糊 / 3 黑条 · Ctrl+Z 撤销',
       ruleApiKey: 'API Key / 密钥',
       rulePhone: '手机号',
       ruleEmail: '邮箱',
       ruleIdCard: '身份证号',
       ruleBankCard: '银行卡号',
       ruleIpv4: 'IPv4 地址',
+      ruleCustom: '自定义规则',
       styleMask: '保留前后缀掩码',
       styleRedacted: '替换为 [标签]',
       customLabel: '自定义关键词 / 正则（每行一条）：',
       rawTitle: '原始文本 / 日志 / 配置',
       outputTitle: '脱敏结果（可直接复制分享）',
+      importTextBtn: '导入文件',
+      downloadTextBtn: '导出 TXT',
       sampleTextBtn: '填入示例',
       clearTextBtn: '清空',
       copyTextBtn: '复制结果',
       copiedToast: '已复制到剪贴板',
       copyFailToast: '当前环境不支持直接写剪贴板，请使用下载或手动复制',
       downloadedToast: '已导出无元数据 PNG 图片',
+      textDownloadedToast: '已导出脱敏文本',
+      fileLoadedToast: '已载入本地文本文件',
       sampleLoadedToast: '已加载示例，可直接测试打码',
       countSuffix: ' 处脱敏'
     },
@@ -56,6 +64,9 @@
       modeBlur: 'Blur',
       modeBlack: 'Blackout',
       strengthLabel: 'Size',
+      themeDark: 'Dark',
+      themeLight: 'Light',
+      compareBtn: 'Hold to Compare',
       undoBtn: 'Undo',
       redoBtn: 'Redo',
       clearBtn: 'Reset',
@@ -63,35 +74,42 @@
       downloadBtn: 'Download PNG',
       emptyTitle: 'Drop an image here, or press Ctrl+V to paste',
       emptyDesc: 'All pixels stay in your browser Canvas. Works offline with zero uploads.',
-      imageHint: 'Tip: Drag & drop image, Ctrl+V to paste, Ctrl+Z to undo',
+      imageHint: 'Shortcuts: B Box / P Brush · 1 Mosaic / 2 Blur / 3 Blackout · Ctrl+Z Undo',
       ruleApiKey: 'API Keys / Secrets',
       rulePhone: 'Phone',
       ruleEmail: 'Email',
       ruleIdCard: 'National ID',
       ruleBankCard: 'Bank Card',
       ruleIpv4: 'IPv4',
+      ruleCustom: 'Custom',
       styleMask: 'Partial Mask',
       styleRedacted: 'Tag [REDACTED]',
       customLabel: 'Custom keywords or /regex/ (one per line):',
       rawTitle: 'Raw Text / Logs / Config',
       outputTitle: 'Sanitized Output',
+      importTextBtn: 'Import File',
+      downloadTextBtn: 'Export TXT',
       sampleTextBtn: 'Insert Sample',
       clearTextBtn: 'Clear',
       copyTextBtn: 'Copy Output',
       copiedToast: 'Copied to clipboard',
       copyFailToast: 'Clipboard blocked here, please download or copy manually',
       downloadedToast: 'Exported clean PNG',
+      textDownloadedToast: 'Exported sanitized text',
+      fileLoadedToast: 'Loaded local text file',
       sampleLoadedToast: 'Sample loaded, try drawing on it',
       countSuffix: ' redacted'
     }
   };
 
   var SAMPLE_TEXT = [
-    '# 线上排查日志片段（示例数据，均为虚构）',
+    '# 线上排查日志与 .env 配置片段（示例数据，均为虚构）',
     '2026-12-21T10:12:04Z INFO user_login email=alex.chen@example.com phone=13800138000 ip=192.168.10.42',
     '2026-12-21T10:12:05Z DEBUG auth header="Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo"',
     'OPENAI_API_KEY=sk-proj-9f8e7d6c5b4a3210fedcba987654',
     'GITHUB_TOKEN=ghp_1234567890abcdefghijklmnopqr',
+    'DB_PASSWORD=superSecretPass99',
+    'POSTGRES_URL=https://admin:myPass123@db.internal.example.com/app',
     '身份证号: 11010119920518431X  银行卡: 6222 0202 0011 2230',
     '内部订单: ORD-20261221-8841'
   ].join('\n');
@@ -111,16 +129,21 @@
   var strengthVal = document.getElementById('strength-val');
   var imageDims = document.getElementById('image-dims');
 
+  var btnCompare = document.getElementById('btn-compare');
   var btnUndo = document.getElementById('btn-undo');
   var btnRedo = document.getElementById('btn-redo');
   var btnClearImg = document.getElementById('btn-clear-img');
   var btnCopyImg = document.getElementById('btn-copy-img');
   var btnDownloadImg = document.getElementById('btn-download-img');
+  var themeToggle = document.getElementById('theme-toggle');
 
   var textInput = document.getElementById('text-input');
   var textOutput = document.getElementById('text-output');
   var customTerms = document.getElementById('custom-terms');
   var redactCount = document.getElementById('redact-count');
+  var ruleBreakdown = document.getElementById('rule-breakdown');
+  var textFileInput = document.getElementById('text-file-input');
+  var theme = localStorage.getItem('localmask-theme') === 'dark' ? 'dark' : 'light';
 
   var redactor = new window.LocalMaskImage(canvas);
 
@@ -138,12 +161,18 @@
     }, 2200);
   }
 
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', theme);
+    themeToggle.textContent = theme === 'dark' ? t('themeLight') : t('themeDark');
+  }
+
   function applyI18n() {
     var nodes = document.querySelectorAll('[data-i18n]');
     for (var i = 0; i < nodes.length; i++) {
       var key = nodes[i].getAttribute('data-i18n');
       nodes[i].textContent = t(key);
     }
+    applyTheme();
     runTextSanitize();
   }
 
@@ -167,10 +196,17 @@
     applyI18n();
   });
 
+  themeToggle.addEventListener('click', function () {
+    theme = theme === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('localmask-theme', theme);
+    applyTheme();
+  });
+
   // Image controls
   redactor.onStateChange = function (state) {
     emptyState.style.display = state.hasImage ? 'none' : 'block';
     canvas.classList.toggle('is-visible', state.hasImage);
+    btnCompare.disabled = !state.canUndo;
     btnUndo.disabled = !state.canUndo;
     btnRedo.disabled = !state.canRedo;
     btnClearImg.disabled = !state.canUndo;
@@ -202,28 +238,46 @@
 
   // Shape / Mode / Strength
   var shapeBtns = document.querySelectorAll('[data-shape]');
+  var modeBtns = document.querySelectorAll('[data-mode]');
+  function selectShape(shape) {
+    drawShape = shape;
+    for (var k = 0; k < shapeBtns.length; k++) {
+      shapeBtns[k].classList.toggle('is-selected', shapeBtns[k].getAttribute('data-shape') === shape);
+    }
+  }
+
+  function selectMode(mode) {
+    drawMode = mode;
+    for (var k = 0; k < modeBtns.length; k++) {
+      modeBtns[k].classList.toggle('is-selected', modeBtns[k].getAttribute('data-mode') === mode);
+    }
+  }
+
   for (var s = 0; s < shapeBtns.length; s++) {
     shapeBtns[s].addEventListener('click', function () {
-      drawShape = this.getAttribute('data-shape');
-      for (var k = 0; k < shapeBtns.length; k++) {
-        shapeBtns[k].classList.toggle('is-selected', shapeBtns[k] === this);
-      }
+      selectShape(this.getAttribute('data-shape'));
     });
   }
 
-  var modeBtns = document.querySelectorAll('[data-mode]');
   for (var m = 0; m < modeBtns.length; m++) {
     modeBtns[m].addEventListener('click', function () {
-      drawMode = this.getAttribute('data-mode');
-      for (var k = 0; k < modeBtns.length; k++) {
-        modeBtns[k].classList.toggle('is-selected', modeBtns[k] === this);
-      }
+      selectMode(this.getAttribute('data-mode'));
     });
   }
 
   strengthRange.addEventListener('input', function () {
     strengthVal.textContent = this.value;
   });
+
+  btnCompare.addEventListener('pointerdown', function () {
+    redactor.setShowingOriginal(true);
+  });
+  function stopCompare() {
+    if (redactor.showingOriginal) redactor.setShowingOriginal(false);
+  }
+  btnCompare.addEventListener('pointerup', stopCompare);
+  btnCompare.addEventListener('pointerleave', stopCompare);
+  btnCompare.addEventListener('pointercancel', stopCompare);
 
   btnUndo.addEventListener('click', function () { redactor.undo(); });
   btnRedo.addEventListener('click', function () { redactor.redo(); });
@@ -286,7 +340,11 @@
 
   document.addEventListener('keydown', function (e) {
     if (activeTab !== 'image') return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    var tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    var key = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && key === 'z') {
       if (e.shiftKey) {
         e.preventDefault();
         redactor.redo();
@@ -294,15 +352,32 @@
         e.preventDefault();
         redactor.undo();
       }
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+    } else if ((e.ctrlKey || e.metaKey) && key === 'y') {
       e.preventDefault();
       redactor.redo();
+    } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (key === 'b') selectShape('box');
+      else if (key === 'p') selectShape('brush');
+      else if (key === '1') selectMode('mosaic');
+      else if (key === '2') selectMode('blur');
+      else if (key === '3') selectMode('black');
     }
   });
 
-  // Pointer drawing on Canvas
+  // Pointer drawing on Canvas with requestAnimationFrame throttling
   var drawing = false;
   var currentOp = null;
+  var rafPending = false;
+  var pendingHover = null;
+
+  function scheduleRender() {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(function () {
+      rafPending = false;
+      redactor.render(currentOp, pendingHover);
+    });
+  }
 
   function toCanvasPoint(e) {
     var rect = canvas.getBoundingClientRect();
@@ -312,6 +387,10 @@
       x: Math.max(0, Math.min(canvas.width, (e.clientX - rect.left) * scaleX)),
       y: Math.max(0, Math.min(canvas.height, (e.clientY - rect.top) * scaleY))
     };
+  }
+
+  function getBrushRadius() {
+    return Math.max(12, Math.round(Number(strengthRange.value) * 1.4));
   }
 
   canvas.addEventListener('pointerdown', function (e) {
@@ -331,27 +410,48 @@
         w: 0,
         h: 0
       };
+      pendingHover = null;
     } else {
+      var radius = getBrushRadius();
       currentOp = {
         shape: 'brush',
         mode: drawMode,
         strength: strength,
-        radius: Math.max(12, Math.round(strength * 1.4)),
+        radius: radius,
         points: [pt]
       };
+      pendingHover = { x: pt.x, y: pt.y, radius: radius };
     }
+    scheduleRender();
   });
 
   canvas.addEventListener('pointermove', function (e) {
-    if (!drawing || !currentOp) return;
+    if (!redactor.hasImage) return;
     var pt = toCanvasPoint(e);
-    if (currentOp.shape === 'box') {
-      currentOp.w = pt.x - currentOp.x;
-      currentOp.h = pt.y - currentOp.y;
+    if (drawShape === 'brush') {
+      pendingHover = { x: pt.x, y: pt.y, radius: getBrushRadius() };
     } else {
-      currentOp.points.push(pt);
+      pendingHover = null;
     }
-    redactor.render(currentOp);
+
+    if (drawing && currentOp) {
+      if (currentOp.shape === 'box') {
+        currentOp.w = pt.x - currentOp.x;
+        currentOp.h = pt.y - currentOp.y;
+      } else {
+        currentOp.points.push(pt);
+      }
+    }
+    if (drawing || drawShape === 'brush') {
+      scheduleRender();
+    }
+  });
+
+  canvas.addEventListener('pointerleave', function () {
+    if (!drawing && pendingHover) {
+      pendingHover = null;
+      scheduleRender();
+    }
   });
 
   function finishStroke() {
@@ -374,7 +474,7 @@
           h: nh
         });
       } else {
-        redactor.render();
+        redactor.render(null, pendingHover);
       }
     } else if (currentOp.points.length >= 1) {
       redactor.addOperation(currentOp);
@@ -386,6 +486,16 @@
   canvas.addEventListener('pointercancel', finishStroke);
 
   // Text Sanitizer
+  var RULE_LABEL_KEYS = {
+    apiKey: 'ruleApiKey',
+    phone: 'rulePhone',
+    email: 'ruleEmail',
+    idCard: 'ruleIdCard',
+    bankCard: 'ruleBankCard',
+    ipv4: 'ruleIpv4',
+    custom: 'ruleCustom'
+  };
+
   function getEnabledRules() {
     var rules = {};
     var checks = document.querySelectorAll('[data-rule]');
@@ -393,6 +503,24 @@
       rules[checks[i].getAttribute('data-rule')] = checks[i].checked;
     }
     return rules;
+  }
+
+  function renderRuleBreakdown(countsByRule) {
+    ruleBreakdown.innerHTML = '';
+    var keys = Object.keys(RULE_LABEL_KEYS);
+    var hasAny = false;
+    for (var i = 0; i < keys.length; i++) {
+      var id = keys[i];
+      var count = countsByRule[id] || 0;
+      if (count > 0) {
+        hasAny = true;
+        var pill = document.createElement('span');
+        pill.className = 'breakdown-pill';
+        pill.textContent = t(RULE_LABEL_KEYS[id]) + ' ×' + count;
+        ruleBreakdown.appendChild(pill);
+      }
+    }
+    ruleBreakdown.classList.toggle('is-visible', hasAny);
   }
 
   function runTextSanitize() {
@@ -403,6 +531,7 @@
     });
     textOutput.value = res.output;
     redactCount.textContent = res.totalCount + t('countSuffix');
+    renderRuleBreakdown(res.countsByRule);
   }
 
   var ruleChecks = document.querySelectorAll('[data-rule]');
@@ -423,6 +552,35 @@
 
   textInput.addEventListener('input', runTextSanitize);
   customTerms.addEventListener('input', runTextSanitize);
+
+  document.getElementById('btn-import-text').addEventListener('click', function () {
+    textFileInput.value = '';
+    textFileInput.click();
+  });
+
+  textFileInput.addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      textInput.value = String(reader.result || '');
+      runTextSanitize();
+      showToast(t('fileLoadedToast'));
+    };
+    reader.readAsText(file);
+  });
+
+  document.getElementById('btn-download-text').addEventListener('click', function () {
+    if (!textOutput.value) return;
+    var blob = new Blob([textOutput.value], { type: 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'localmask-sanitized-' + Date.now() + '.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(t('textDownloadedToast'));
+  });
 
   document.getElementById('btn-sample-text').addEventListener('click', function () {
     textInput.value = SAMPLE_TEXT;
