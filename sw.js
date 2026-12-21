@@ -1,11 +1,11 @@
-const CACHE_NAME = 'localmask-static-v3';
+const CACHE_NAME = 'localmask-static-v4';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './src/text-redactor.js',
-  './src/image-redactor.js',
-  './src/app.js',
+  './styles.css?v=4',
+  './src/text-redactor.js?v=4',
+  './src/image-redactor.js?v=4',
+  './src/app.js?v=4',
   './assets/icon.svg',
   './manifest.webmanifest'
 ];
@@ -29,16 +29,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
+  // 网络优先：有网时拉取最新版本并更新缓存，断网时回退本地缓存
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((resp) => {
+    fetch(event.request)
+      .then((resp) => {
         if (resp && resp.status === 200 && resp.type === 'basic') {
           const copy = resp.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
         }
         return resp;
-      });
-    })
+      })
+      .catch(() => caches.match(event.request))
   );
 });
