@@ -302,7 +302,7 @@ button {
 .btn-chip.is-selected {
   background: var(--ink-primary);
   border-color: var(--ink-primary);
-  color: #ffffff;
+  color: var(--bg-surface);
 }
 
 .slider-control {

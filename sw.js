@@ -1,11 +1,11 @@
-const CACHE_NAME = 'localmask-static-v4';
+const CACHE_NAME = 'localmask-static-v5';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=4',
-  './src/text-redactor.js?v=4',
-  './src/image-redactor.js?v=4',
-  './src/app.js?v=4',
+  './styles.css?v=5',
+  './src/text-redactor.js?v=5',
+  './src/image-redactor.js?v=5',
+  './src/app.js?v=5',
   './assets/icon.svg',
   './manifest.webmanifest'
 ];
