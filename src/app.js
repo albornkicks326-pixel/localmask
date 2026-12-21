@@ -1,0 +1,454 @@
+(function () {
+  'use strict';
+
+  var I18N = {
+    zh: {
+      subtitle: '纯本地隐私打码与敏感文本脱敏工作台',
+      tabImage: '图片打码',
+      tabText: '文本脱敏',
+      offlineBadge: '100% 本地处理 · 零网络请求',
+      uploadBtn: '选择图片',
+      sampleImgBtn: '加载示例图',
+      shapeBox: '框选矩形',
+      shapeBrush: '涂抹画笔',
+      modeMosaic: '马赛克',
+      modeBlur: '高斯模糊',
+      modeBlack: '纯黑遮罩',
+      strengthLabel: '强度',
+      undoBtn: '撤销',
+      redoBtn: '重做',
+      clearBtn: '清空遮罩',
+      copyImgBtn: '复制图片',
+      downloadBtn: '下载 PNG',
+      emptyTitle: '拖入截图，或直接 Ctrl+V 粘贴图片',
+      emptyDesc: '所有图像处理仅在当前浏览器 Canvas 内完成，断网也能安全使用，不上传任何像素数据。',
+      imageHint: '提示：支持拖拽图片、Ctrl+V 粘贴截图、Ctrl+Z 撤销',
+      ruleApiKey: 'API Key / 密钥',
+      rulePhone: '手机号',
+      ruleEmail: '邮箱',
+      ruleIdCard: '身份证号',
+      ruleBankCard: '银行卡号',
+      ruleIpv4: 'IPv4 地址',
+      styleMask: '保留前后缀掩码',
+      styleRedacted: '替换为 [标签]',
+      customLabel: '自定义关键词 / 正则（每行一条）：',
+      rawTitle: '原始文本 / 日志 / 配置',
+      outputTitle: '脱敏结果（可直接复制分享）',
+      sampleTextBtn: '填入示例',
+      clearTextBtn: '清空',
+      copyTextBtn: '复制结果',
+      copiedToast: '已复制到剪贴板',
+      copyFailToast: '当前环境不支持直接写剪贴板，请使用下载或手动复制',
+      downloadedToast: '已导出无元数据 PNG 图片',
+      sampleLoadedToast: '已加载示例，可直接测试打码',
+      countSuffix: ' 处脱敏'
+    },
+    en: {
+      subtitle: '100% Local Privacy Redaction for Screenshots & Text',
+      tabImage: 'Image Redact',
+      tabText: 'Text Sanitize',
+      offlineBadge: '100% Offline · Zero Network Calls',
+      uploadBtn: 'Open Image',
+      sampleImgBtn: 'Load Sample',
+      shapeBox: 'Box Select',
+      shapeBrush: 'Brush',
+      modeMosaic: 'Mosaic',
+      modeBlur: 'Blur',
+      modeBlack: 'Blackout',
+      strengthLabel: 'Size',
+      undoBtn: 'Undo',
+      redoBtn: 'Redo',
+      clearBtn: 'Reset',
+      copyImgBtn: 'Copy Image',
+      downloadBtn: 'Download PNG',
+      emptyTitle: 'Drop an image here, or press Ctrl+V to paste',
+      emptyDesc: 'All pixels stay in your browser Canvas. Works offline with zero uploads.',
+      imageHint: 'Tip: Drag & drop image, Ctrl+V to paste, Ctrl+Z to undo',
+      ruleApiKey: 'API Keys / Secrets',
+      rulePhone: 'Phone',
+      ruleEmail: 'Email',
+      ruleIdCard: 'National ID',
+      ruleBankCard: 'Bank Card',
+      ruleIpv4: 'IPv4',
+      styleMask: 'Partial Mask',
+      styleRedacted: 'Tag [REDACTED]',
+      customLabel: 'Custom keywords or /regex/ (one per line):',
+      rawTitle: 'Raw Text / Logs / Config',
+      outputTitle: 'Sanitized Output',
+      sampleTextBtn: 'Insert Sample',
+      clearTextBtn: 'Clear',
+      copyTextBtn: 'Copy Output',
+      copiedToast: 'Copied to clipboard',
+      copyFailToast: 'Clipboard blocked here, please download or copy manually',
+      downloadedToast: 'Exported clean PNG',
+      sampleLoadedToast: 'Sample loaded, try drawing on it',
+      countSuffix: ' redacted'
+    }
+  };
+
+  var SAMPLE_TEXT = [
+    '# 线上排查日志片段（示例数据，均为虚构）',
+    '2026-12-21T10:12:04Z INFO user_login email=alex.chen@example.com phone=13800138000 ip=192.168.10.42',
+    '2026-12-21T10:12:05Z DEBUG auth header="Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.demo"',
+    'OPENAI_API_KEY=sk-proj-9f8e7d6c5b4a3210fedcba987654',
+    'GITHUB_TOKEN=ghp_1234567890abcdefghijklmnopqr',
+    '身份证号: 11010119920518431X  银行卡: 6222 0202 0011 2230',
+    '内部订单: ORD-20261221-8841'
+  ].join('\n');
+
+  var lang = 'zh';
+  var activeTab = 'image';
+  var drawShape = 'box';
+  var drawMode = 'mosaic';
+  var textStyle = 'mask';
+  var toastTimer = null;
+
+  var canvas = document.getElementById('redact-canvas');
+  var stage = document.getElementById('canvas-stage');
+  var emptyState = document.getElementById('empty-state');
+  var fileInput = document.getElementById('file-input');
+  var strengthRange = document.getElementById('strength-range');
+  var strengthVal = document.getElementById('strength-val');
+  var imageDims = document.getElementById('image-dims');
+
+  var btnUndo = document.getElementById('btn-undo');
+  var btnRedo = document.getElementById('btn-redo');
+  var btnClearImg = document.getElementById('btn-clear-img');
+  var btnCopyImg = document.getElementById('btn-copy-img');
+  var btnDownloadImg = document.getElementById('btn-download-img');
+
+  var textInput = document.getElementById('text-input');
+  var textOutput = document.getElementById('text-output');
+  var customTerms = document.getElementById('custom-terms');
+  var redactCount = document.getElementById('redact-count');
+
+  var redactor = new window.LocalMaskImage(canvas);
+
+  function t(key) {
+    return (I18N[lang] && I18N[lang][key]) || key;
+  }
+
+  function showToast(msg) {
+    var el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.classList.remove('is-visible');
+    }, 2200);
+  }
+
+  function applyI18n() {
+    var nodes = document.querySelectorAll('[data-i18n]');
+    for (var i = 0; i < nodes.length; i++) {
+      var key = nodes[i].getAttribute('data-i18n');
+      nodes[i].textContent = t(key);
+    }
+    runTextSanitize();
+  }
+
+  // Tab switching
+  var tabButtons = document.querySelectorAll('[data-tab]');
+  for (var i = 0; i < tabButtons.length; i++) {
+    tabButtons[i].addEventListener('click', function () {
+      activeTab = this.getAttribute('data-tab');
+      for (var j = 0; j < tabButtons.length; j++) {
+        var isCur = tabButtons[j].getAttribute('data-tab') === activeTab;
+        tabButtons[j].classList.toggle('is-active', isCur);
+        tabButtons[j].setAttribute('aria-selected', String(isCur));
+      }
+      document.getElementById('panel-image').classList.toggle('is-active', activeTab === 'image');
+      document.getElementById('panel-text').classList.toggle('is-active', activeTab === 'text');
+    });
+  }
+
+  document.getElementById('lang-toggle').addEventListener('click', function () {
+    lang = lang === 'zh' ? 'en' : 'zh';
+    applyI18n();
+  });
+
+  // Image controls
+  redactor.onStateChange = function (state) {
+    emptyState.style.display = state.hasImage ? 'none' : 'block';
+    canvas.classList.toggle('is-visible', state.hasImage);
+    btnUndo.disabled = !state.canUndo;
+    btnRedo.disabled = !state.canRedo;
+    btnClearImg.disabled = !state.canUndo;
+    btnCopyImg.disabled = !state.hasImage;
+    btnDownloadImg.disabled = !state.hasImage;
+    imageDims.textContent = state.hasImage ? state.width + ' × ' + state.height + ' px · ' + state.opCount + ' ops' : '';
+  };
+
+  function openFilePicker() {
+    fileInput.value = '';
+    fileInput.click();
+  }
+
+  document.getElementById('btn-upload').addEventListener('click', openFilePicker);
+  document.getElementById('btn-empty-upload').addEventListener('click', openFilePicker);
+
+  function loadDemoImage() {
+    redactor.loadSampleImage();
+    showToast(t('sampleLoadedToast'));
+  }
+  document.getElementById('btn-sample-img').addEventListener('click', loadDemoImage);
+  document.getElementById('btn-empty-sample').addEventListener('click', loadDemoImage);
+
+  fileInput.addEventListener('change', function () {
+    if (this.files && this.files[0]) {
+      redactor.loadFile(this.files[0]).catch(function () {});
+    }
+  });
+
+  // Shape / Mode / Strength
+  var shapeBtns = document.querySelectorAll('[data-shape]');
+  for (var s = 0; s < shapeBtns.length; s++) {
+    shapeBtns[s].addEventListener('click', function () {
+      drawShape = this.getAttribute('data-shape');
+      for (var k = 0; k < shapeBtns.length; k++) {
+        shapeBtns[k].classList.toggle('is-selected', shapeBtns[k] === this);
+      }
+    });
+  }
+
+  var modeBtns = document.querySelectorAll('[data-mode]');
+  for (var m = 0; m < modeBtns.length; m++) {
+    modeBtns[m].addEventListener('click', function () {
+      drawMode = this.getAttribute('data-mode');
+      for (var k = 0; k < modeBtns.length; k++) {
+        modeBtns[k].classList.toggle('is-selected', modeBtns[k] === this);
+      }
+    });
+  }
+
+  strengthRange.addEventListener('input', function () {
+    strengthVal.textContent = this.value;
+  });
+
+  btnUndo.addEventListener('click', function () { redactor.undo(); });
+  btnRedo.addEventListener('click', function () { redactor.redo(); });
+  btnClearImg.addEventListener('click', function () { redactor.clearOperations(); });
+
+  btnDownloadImg.addEventListener('click', function () {
+    redactor.toPngBlob().then(function (blob) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'localmask-' + Date.now() + '.png';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(t('downloadedToast'));
+    }).catch(function () {});
+  });
+
+  btnCopyImg.addEventListener('click', function () {
+    if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
+      showToast(t('copyFailToast'));
+      return;
+    }
+    redactor.toPngBlob().then(function (blob) {
+      return navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    }).then(function () {
+      showToast(t('copiedToast'));
+    }).catch(function () {
+      showToast(t('copyFailToast'));
+    });
+  });
+
+  // Drag & Drop + Paste
+  stage.addEventListener('dragover', function (e) {
+    e.preventDefault();
+    stage.classList.add('is-dragover');
+  });
+  stage.addEventListener('dragleave', function () {
+    stage.classList.remove('is-dragover');
+  });
+  stage.addEventListener('drop', function (e) {
+    e.preventDefault();
+    stage.classList.remove('is-dragover');
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      redactor.loadFile(e.dataTransfer.files[0]).catch(function () {});
+    }
+  });
+
+  document.addEventListener('paste', function (e) {
+    if (activeTab !== 'image') return;
+    var items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (var idx = 0; idx < items.length; idx++) {
+      if (items[idx].type.indexOf('image/') === 0) {
+        var file = items[idx].getAsFile();
+        if (file) redactor.loadFile(file).catch(function () {});
+        break;
+      }
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (activeTab !== 'image') return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      if (e.shiftKey) {
+        e.preventDefault();
+        redactor.redo();
+      } else {
+        e.preventDefault();
+        redactor.undo();
+      }
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+      e.preventDefault();
+      redactor.redo();
+    }
+  });
+
+  // Pointer drawing on Canvas
+  var drawing = false;
+  var currentOp = null;
+
+  function toCanvasPoint(e) {
+    var rect = canvas.getBoundingClientRect();
+    var scaleX = canvas.width / rect.width;
+    var scaleY = canvas.height / rect.height;
+    return {
+      x: Math.max(0, Math.min(canvas.width, (e.clientX - rect.left) * scaleX)),
+      y: Math.max(0, Math.min(canvas.height, (e.clientY - rect.top) * scaleY))
+    };
+  }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    if (!redactor.hasImage || e.button !== 0) return;
+    drawing = true;
+    canvas.setPointerCapture(e.pointerId);
+    var pt = toCanvasPoint(e);
+    var strength = Number(strengthRange.value);
+
+    if (drawShape === 'box') {
+      currentOp = {
+        shape: 'box',
+        mode: drawMode,
+        strength: strength,
+        x: pt.x,
+        y: pt.y,
+        w: 0,
+        h: 0
+      };
+    } else {
+      currentOp = {
+        shape: 'brush',
+        mode: drawMode,
+        strength: strength,
+        radius: Math.max(12, Math.round(strength * 1.4)),
+        points: [pt]
+      };
+    }
+  });
+
+  canvas.addEventListener('pointermove', function (e) {
+    if (!drawing || !currentOp) return;
+    var pt = toCanvasPoint(e);
+    if (currentOp.shape === 'box') {
+      currentOp.w = pt.x - currentOp.x;
+      currentOp.h = pt.y - currentOp.y;
+    } else {
+      currentOp.points.push(pt);
+    }
+    redactor.render(currentOp);
+  });
+
+  function finishStroke() {
+    if (!drawing || !currentOp) return;
+    drawing = false;
+
+    if (currentOp.shape === 'box') {
+      var nx = Math.min(currentOp.x, currentOp.x + currentOp.w);
+      var ny = Math.min(currentOp.y, currentOp.y + currentOp.h);
+      var nw = Math.abs(currentOp.w);
+      var nh = Math.abs(currentOp.h);
+      if (nw >= 4 && nh >= 4) {
+        redactor.addOperation({
+          shape: 'box',
+          mode: currentOp.mode,
+          strength: currentOp.strength,
+          x: nx,
+          y: ny,
+          w: nw,
+          h: nh
+        });
+      } else {
+        redactor.render();
+      }
+    } else if (currentOp.points.length >= 1) {
+      redactor.addOperation(currentOp);
+    }
+    currentOp = null;
+  }
+
+  canvas.addEventListener('pointerup', finishStroke);
+  canvas.addEventListener('pointercancel', finishStroke);
+
+  // Text Sanitizer
+  function getEnabledRules() {
+    var rules = {};
+    var checks = document.querySelectorAll('[data-rule]');
+    for (var i = 0; i < checks.length; i++) {
+      rules[checks[i].getAttribute('data-rule')] = checks[i].checked;
+    }
+    return rules;
+  }
+
+  function runTextSanitize() {
+    var res = window.LocalMaskText.redactText(textInput.value, {
+      enabledRules: getEnabledRules(),
+      style: textStyle,
+      customTerms: customTerms.value
+    });
+    textOutput.value = res.output;
+    redactCount.textContent = res.totalCount + t('countSuffix');
+  }
+
+  var ruleChecks = document.querySelectorAll('[data-rule]');
+  for (var r = 0; r < ruleChecks.length; r++) {
+    ruleChecks[r].addEventListener('change', runTextSanitize);
+  }
+
+  var styleBtns = document.querySelectorAll('[data-style]');
+  for (var sb = 0; sb < styleBtns.length; sb++) {
+    styleBtns[sb].addEventListener('click', function () {
+      textStyle = this.getAttribute('data-style');
+      for (var k = 0; k < styleBtns.length; k++) {
+        styleBtns[k].classList.toggle('is-selected', styleBtns[k] === this);
+      }
+      runTextSanitize();
+    });
+  }
+
+  textInput.addEventListener('input', runTextSanitize);
+  customTerms.addEventListener('input', runTextSanitize);
+
+  document.getElementById('btn-sample-text').addEventListener('click', function () {
+    textInput.value = SAMPLE_TEXT;
+    runTextSanitize();
+  });
+
+  document.getElementById('btn-clear-text').addEventListener('click', function () {
+    textInput.value = '';
+    runTextSanitize();
+  });
+
+  document.getElementById('btn-copy-text').addEventListener('click', function () {
+    if (!textOutput.value) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(textOutput.value).then(function () {
+        showToast(t('copiedToast'));
+      }).catch(function () {
+        textOutput.select();
+        showToast(t('copyFailToast'));
+      });
+    } else {
+      textOutput.select();
+      document.execCommand('copy');
+      showToast(t('copiedToast'));
+    }
+  });
+
+  applyI18n();
+})();

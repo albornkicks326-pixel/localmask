@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocalMask — 纯本地隐私打码与脱敏工具</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">LM</div>
+        <div>
+          <h1 class="brand-title">LocalMask</h1>
+          <p class="brand-sub" data-i18n="subtitle">纯本地隐私打码与敏感文本脱敏工作台</p>
+        </div>
+      </div>
+
+      <nav class="mode-tabs" role="tablist" aria-label="工作模式">
+        <button class="mode-tab is-active" type="button" data-tab="image" role="tab" aria-selected="true" data-i18n="tabImage">图片打码</button>
+        <button class="mode-tab" type="button" data-tab="text" role="tab" aria-selected="false" data-i18n="tabText">文本脱敏</button>
+      </nav>
+
+      <div class="topbar-meta">
+        <span class="privacy-badge">
+          <span class="privacy-dot" aria-hidden="true"></span>
+          <span data-i18n="offlineBadge">100% 本地处理 · 零网络请求</span>
+        </span>
+        <button id="lang-toggle" class="btn-ghost" type="button">EN / 中</button>
+      </div>
+    </header>
+
+    <!-- 图片打码模式 -->
+    <main id="panel-image" class="workspace-panel is-active">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <input id="file-input" type="file" accept="image/*" hidden />
+          <button id="btn-upload" class="btn" type="button" data-i18n="uploadBtn">选择图片</button>
+          <button id="btn-sample-img" class="btn" type="button" data-i18n="sampleImgBtn">加载示例图</button>
+          <span class="toolbar-divider" aria-hidden="true"></span>
+
+          <button class="btn btn-chip is-selected" type="button" data-shape="box" data-i18n="shapeBox">框选矩形</button>
+          <button class="btn btn-chip" type="button" data-shape="brush" data-i18n="shapeBrush">涂抹画笔</button>
+          <span class="toolbar-divider" aria-hidden="true"></span>
+
+          <button class="btn btn-chip is-selected" type="button" data-mode="mosaic" data-i18n="modeMosaic">马赛克</button>
+          <button class="btn btn-chip" type="button" data-mode="blur" data-i18n="modeBlur">高斯模糊</button>
+          <button class="btn btn-chip" type="button" data-mode="black" data-i18n="modeBlack">纯黑遮罩</button>
+
+          <label class="slider-control">
+            <span data-i18n="strengthLabel">强度</span>
+            <input id="strength-range" type="range" min="6" max="36" value="14" />
+            <span id="strength-val">14</span>
+          </label>
+        </div>
+
+        <div class="toolbar-group">
+          <button id="btn-undo" class="btn" type="button" disabled data-i18n="undoBtn">撤销</button>
+          <button id="btn-redo" class="btn" type="button" disabled data-i18n="redoBtn">重做</button>
+          <button id="btn-clear-img" class="btn" type="button" disabled data-i18n="clearBtn">清空遮罩</button>
+          <button id="btn-copy-img" class="btn" type="button" disabled data-i18n="copyImgBtn">复制图片</button>
+          <button id="btn-download-img" class="btn btn-primary" type="button" disabled data-i18n="downloadBtn">下载 PNG</button>
+        </div>
+      </div>
+
+      <section id="canvas-stage" class="canvas-stage">
+        <div id="empty-state" class="empty-state">
+          <h2 data-i18n="emptyTitle">拖入截图，或直接 Ctrl+V 粘贴图片</h2>
+          <p data-i18n="emptyDesc">所有图像处理仅在当前浏览器 Canvas 内完成，断网也能安全使用，不上传任何像素数据。</p>
+          <div class="empty-actions">
+            <button id="btn-empty-upload" class="btn btn-primary" type="button" data-i18n="uploadBtn">选择图片</button>
+            <button id="btn-empty-sample" class="btn" type="button" data-i18n="sampleImgBtn">加载示例图</button>
+          </div>
+        </div>
+        <canvas id="redact-canvas"></canvas>
+      </section>
+
+      <div class="stage-footer">
+        <span id="image-status" data-i18n="imageHint">提示：支持拖拽图片、Ctrl+V 粘贴截图、Ctrl+Z 撤销</span>
+        <span id="image-dims"></span>
+      </div>
+    </main>
+
+    <!-- 文本脱敏模式 -->
+    <section id="panel-text" class="workspace-panel">
+      <div class="rule-bar">
+        <div class="rule-bar-top">
+          <div class="rule-chips">
+            <label class="rule-chip"><input type="checkbox" data-rule="apiKey" checked /> <span data-i18n="ruleApiKey">API Key / 密钥</span></label>
+            <label class="rule-chip"><input type="checkbox" data-rule="phone" checked /> <span data-i18n="rulePhone">手机号</span></label>
+            <label class="rule-chip"><input type="checkbox" data-rule="email" checked /> <span data-i18n="ruleEmail">邮箱</span></label>
+            <label class="rule-chip"><input type="checkbox" data-rule="idCard" checked /> <span data-i18n="ruleIdCard">身份证号</span></label>
+            <label class="rule-chip"><input type="checkbox" data-rule="bankCard" checked /> <span data-i18n="ruleBankCard">银行卡号</span></label>
+            <label class="rule-chip"><input type="checkbox" data-rule="ipv4" checked /> <span data-i18n="ruleIpv4">IPv4 地址</span></label>
+          </div>
+
+          <div class="toolbar-group">
+            <button class="btn btn-chip is-selected" type="button" data-style="mask" data-i18n="styleMask">保留前后缀掩码</button>
+            <button class="btn btn-chip" type="button" data-style="redacted" data-i18n="styleRedacted">替换为 [标签]</button>
+          </div>
+        </div>
+
+        <div class="custom-rules-box">
+          <label for="custom-terms" data-i18n="customLabel">自定义关键词 / 正则（每行一条）：</label>
+          <textarea id="custom-terms" class="custom-input" placeholder="例如：内部项目代号&#10;/ORD-\d+/g"></textarea>
+        </div>
+      </div>
+
+      <div class="text-grid">
+        <div class="text-card">
+          <div class="text-card-header">
+            <span class="text-card-title" data-i18n="rawTitle">原始文本 / 日志 / 配置</span>
+            <div class="toolbar-group">
+              <button id="btn-sample-text" class="btn btn-chip" type="button" data-i18n="sampleTextBtn">填入示例</button>
+              <button id="btn-clear-text" class="btn btn-chip" type="button" data-i18n="clearTextBtn">清空</button>
+            </div>
+          </div>
+          <textarea id="text-input" class="text-area" placeholder="粘贴需要分享给别人或 AI 的日志、配置、报错信息..."></textarea>
+        </div>
+
+        <div class="text-card">
+          <div class="text-card-header">
+            <span class="text-card-title" data-i18n="outputTitle">脱敏结果（可直接复制分享）</span>
+            <div class="toolbar-group">
+              <span id="redact-count" class="stat-pill">0 处</span>
+              <button id="btn-copy-text" class="btn btn-primary btn-chip" type="button" data-i18n="copyTextBtn">复制结果</button>
+            </div>
+          </div>
+          <textarea id="text-output" class="text-area" readonly></textarea>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script defer src="src/text-redactor.js"></script>
+  <script defer src="src/image-redactor.js"></script>
+  <script defer src="src/app.js"></script>
+</body>
+</html>

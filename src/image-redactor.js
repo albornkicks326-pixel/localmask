@@ -1,0 +1,377 @@
+(function (root) {
+  'use strict';
+
+  /**
+   * 负责 Canvas 图像加载、无损操作栈（撤销/重做）与马赛克/模糊/黑条渲染
+   */
+  function ImageRedactor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d', { willReadFrequently: true });
+    this.sourceCanvas = document.createElement('canvas');
+    this.sourceCtx = this.sourceCanvas.getContext('2d', { willReadFrequently: true });
+    this.operations = [];
+    this.redoStack = [];
+    this.hasImage = false;
+    this.onStateChange = null;
+  }
+
+  ImageRedactor.prototype.notify = function () {
+    if (typeof this.onStateChange === 'function') {
+      this.onStateChange({
+        hasImage: this.hasImage,
+        canUndo: this.operations.length > 0,
+        canRedo: this.redoStack.length > 0,
+        opCount: this.operations.length,
+        width: this.sourceCanvas.width,
+        height: this.sourceCanvas.height
+      });
+    }
+  };
+
+  ImageRedactor.prototype.setSourceDrawable = function (drawable, width, height) {
+    this.sourceCanvas.width = width;
+    this.sourceCanvas.height = height;
+    this.sourceCtx.clearRect(0, 0, width, height);
+    this.sourceCtx.drawImage(drawable, 0, 0, width, height);
+
+    this.canvas.width = width;
+    this.canvas.height = height;
+    this.operations = [];
+    this.redoStack = [];
+    this.hasImage = true;
+    this.render();
+    this.notify();
+  };
+
+  ImageRedactor.prototype.loadFile = function (file) {
+    var self = this;
+    return new Promise(function (resolve, reject) {
+      if (!file || !file.type || file.type.indexOf('image/') !== 0) {
+        reject(new Error('INVALID_IMAGE'));
+        return;
+      }
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        self.setSourceDrawable(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+        URL.revokeObjectURL(url);
+        resolve();
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error('LOAD_FAILED'));
+      };
+      img.src = url;
+    });
+  };
+
+  /**
+   * 纯本地生成一张模拟账单/配置截图，方便首次访问直接试用
+   */
+  ImageRedactor.prototype.loadSampleImage = function () {
+    var sample = document.createElement('canvas');
+    var w = 960;
+    var h = 600;
+    sample.width = w;
+    sample.height = h;
+    var sctx = sample.getContext('2d');
+
+    sctx.fillStyle = '#F6F4EF';
+    sctx.fillRect(0, 0, w, h);
+
+    // Card frame
+    sctx.fillStyle = '#FFFFFF';
+    sctx.strokeStyle = '#DCD8CE';
+    sctx.lineWidth = 2;
+    roundRect(sctx, 48, 42, w - 96, h - 84, 16, true, true);
+
+    // Top banner
+    sctx.fillStyle = '#18181B';
+    sctx.fillRect(48, 42, w - 96, 68);
+    sctx.fillStyle = '#F6F4EF';
+    sctx.font = 'bold 22px system-ui, sans-serif';
+    sctx.fillText('DEMO · 服务凭证与账号信息截图示例', 80, 84);
+
+    // Rows
+    var rows = [
+      ['账户邮箱 Email', 'alex.chen@example.com'],
+      ['绑定手机 Phone', '+86 138-0013-8000'],
+      ['API Secret Key', 'sk-proj-9f8e7d6c5b4a3210fedcba987654'],
+      ['节点公网 IP', '192.168.10.42 (Prod Gateway)'],
+      ['结算卡号 Card', '6222 0202 0011 2230'],
+      ['订单流水号 Order', 'ORD-20261221-8841209']
+    ];
+
+    var y = 165;
+    for (var i = 0; i < rows.length; i++) {
+      sctx.fillStyle = '#71717A';
+      sctx.font = '600 17px system-ui, sans-serif';
+      sctx.fillText(rows[i][0], 84, y);
+
+      sctx.fillStyle = '#18181B';
+      sctx.font = '500 20px Consolas, monospace';
+      sctx.fillText(rows[i][1], 320, y);
+
+      sctx.strokeStyle = '#EFECE6';
+      sctx.lineWidth = 1;
+      sctx.beginPath();
+      sctx.moveTo(84, y + 22);
+      sctx.lineTo(w - 84, y + 22);
+      sctx.stroke();
+
+      y += 66;
+    }
+
+    this.setSourceDrawable(sample, w, h);
+  };
+
+  ImageRedactor.prototype.addOperation = function (op) {
+    if (!this.hasImage) return;
+    this.operations.push(op);
+    this.redoStack = [];
+    this.render();
+    this.notify();
+  };
+
+  ImageRedactor.prototype.undo = function () {
+    if (this.operations.length === 0) return;
+    this.redoStack.push(this.operations.pop());
+    this.render();
+    this.notify();
+  };
+
+  ImageRedactor.prototype.redo = function () {
+    if (this.redoStack.length === 0) return;
+    this.operations.push(this.redoStack.pop());
+    this.render();
+    this.notify();
+  };
+
+  ImageRedactor.prototype.clearOperations = function () {
+    if (this.operations.length === 0) return;
+    this.operations = [];
+    this.redoStack = [];
+    this.render();
+    this.notify();
+  };
+
+  ImageRedactor.prototype.render = function (previewOp) {
+    if (!this.hasImage) return;
+    var w = this.canvas.width;
+    var h = this.canvas.height;
+    this.ctx.clearRect(0, 0, w, h);
+    this.ctx.drawImage(this.sourceCanvas, 0, 0);
+
+    for (var i = 0; i < this.operations.length; i++) {
+      this.applyOperation(this.operations[i], false);
+    }
+    if (previewOp) {
+      this.applyOperation(previewOp, true);
+    }
+  };
+
+  ImageRedactor.prototype.applyOperation = function (op, isPreview) {
+    var bounds = getOperationBounds(op, this.canvas.width, this.canvas.height);
+    if (!bounds || bounds.w <= 1 || bounds.h <= 1) return;
+
+    this.ctx.save();
+    this.buildClipPath(op);
+    this.ctx.clip();
+
+    if (op.mode === 'black') {
+      this.ctx.fillStyle = '#141413';
+      this.ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
+    } else if (op.mode === 'blur') {
+      this.applyBlur(bounds, op.strength);
+    } else {
+      this.applyMosaic(bounds, op.strength);
+    }
+    this.ctx.restore();
+
+    if (isPreview && op.shape === 'box') {
+      this.ctx.save();
+      this.ctx.strokeStyle = '#0F766E';
+      this.ctx.lineWidth = Math.max(2, Math.round(this.canvas.width / 450));
+      this.ctx.setLineDash([6, 4]);
+      this.ctx.strokeRect(op.x, op.y, op.w, op.h);
+      this.ctx.restore();
+    }
+  };
+
+  ImageRedactor.prototype.buildClipPath = function (op) {
+    var ctx = this.ctx;
+    ctx.beginPath();
+    if (op.shape === 'box') {
+      ctx.rect(op.x, op.y, op.w, op.h);
+      return;
+    }
+    var pts = op.points || [];
+    var r = op.radius || 20;
+    for (var i = 0; i < pts.length; i++) {
+      ctx.moveTo(pts[i].x + r, pts[i].y);
+      ctx.arc(pts[i].x, pts[i].y, r, 0, Math.PI * 2);
+      if (i > 0) {
+        var prev = pts[i - 1];
+        var dx = pts[i].x - prev.x;
+        var dy = pts[i].y - prev.y;
+        var dist = Math.hypot(dx, dy);
+        var step = Math.max(2, r * 0.45);
+        if (dist > step) {
+          var steps = Math.ceil(dist / step);
+          for (var s = 1; s < steps; s++) {
+            var ix = prev.x + (dx * s) / steps;
+            var iy = prev.y + (dy * s) / steps;
+            ctx.moveTo(ix + r, iy);
+            ctx.arc(ix, iy, r, 0, Math.PI * 2);
+          }
+        }
+      }
+    }
+  };
+
+  ImageRedactor.prototype.applyMosaic = function (bounds, strength) {
+    var blockSize = Math.max(4, Math.min(48, Math.round(strength || 14)));
+    var imgData = this.ctx.getImageData(bounds.x, bounds.y, bounds.w, bounds.h);
+    var data = imgData.data;
+
+    for (var by = 0; by < bounds.h; by += blockSize) {
+      var bh = Math.min(blockSize, bounds.h - by);
+      for (var bx = 0; bx < bounds.w; bx += blockSize) {
+        var bw = Math.min(blockSize, bounds.w - bx);
+        var r = 0, g = 0, b = 0, a = 0, count = 0;
+
+        for (var y = by; y < by + bh; y++) {
+          var rowOffset = y * bounds.w * 4;
+          for (var x = bx; x < bx + bw; x++) {
+            var idx = rowOffset + x * 4;
+            r += data[idx];
+            g += data[idx + 1];
+            b += data[idx + 2];
+            a += data[idx + 3];
+            count++;
+          }
+        }
+
+        var avgR = Math.round(r / count);
+        var avgG = Math.round(g / count);
+        var avgB = Math.round(b / count);
+        var avgA = Math.round(a / count);
+
+        for (var y2 = by; y2 < by + bh; y2++) {
+          var rowOffset2 = y2 * bounds.w * 4;
+          for (var x2 = bx; x2 < bx + bw; x2++) {
+            var idx2 = rowOffset2 + x2 * 4;
+            data[idx2] = avgR;
+            data[idx2 + 1] = avgG;
+            data[idx2 + 2] = avgB;
+            data[idx2 + 3] = avgA;
+          }
+        }
+      }
+    }
+    this.ctx.putImageData(imgData, bounds.x, bounds.y);
+  };
+
+  ImageRedactor.prototype.applyBlur = function (bounds, strength) {
+    var blurPx = Math.max(4, Math.min(36, Math.round(strength || 14)));
+    var pad = blurPx * 2;
+    var sx = Math.max(0, bounds.x - pad);
+    var sy = Math.max(0, bounds.y - pad);
+    var ex = Math.min(this.canvas.width, bounds.x + bounds.w + pad);
+    var ey = Math.min(this.canvas.height, bounds.y + bounds.h + pad);
+    var sw = ex - sx;
+    var sh = ey - sy;
+
+    var off = document.createElement('canvas');
+    off.width = sw;
+    off.height = sh;
+    var octx = off.getContext('2d');
+
+    // 先扩展边缘再做模糊，避免选区边界出现半透明黑边
+    if (typeof octx.filter === 'string') {
+      octx.filter = 'blur(' + blurPx + 'px)';
+      octx.drawImage(this.canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    } else {
+      var scale = 0.12;
+      var tw = Math.max(1, Math.round(sw * scale));
+      var th = Math.max(1, Math.round(sh * scale));
+      var tiny = document.createElement('canvas');
+      tiny.width = tw;
+      tiny.height = th;
+      tiny.getContext('2d').drawImage(this.canvas, sx, sy, sw, sh, 0, 0, tw, th);
+      octx.drawImage(tiny, 0, 0, tw, th, 0, 0, sw, sh);
+    }
+
+    this.ctx.drawImage(
+      off,
+      bounds.x - sx,
+      bounds.y - sy,
+      bounds.w,
+      bounds.h,
+      bounds.x,
+      bounds.y,
+      bounds.w,
+      bounds.h
+    );
+  };
+
+  ImageRedactor.prototype.toPngBlob = function () {
+    var self = this;
+    return new Promise(function (resolve, reject) {
+      if (!self.hasImage) {
+        reject(new Error('NO_IMAGE'));
+        return;
+      }
+      self.canvas.toBlob(function (blob) {
+        if (!blob) {
+          reject(new Error('EXPORT_FAILED'));
+          return;
+        }
+        resolve(blob);
+      }, 'image/png');
+    });
+  };
+
+  function getOperationBounds(op, maxW, maxH) {
+    var x1, y1, x2, y2;
+    if (op.shape === 'box') {
+      x1 = Math.min(op.x, op.x + op.w);
+      y1 = Math.min(op.y, op.y + op.h);
+      x2 = Math.max(op.x, op.x + op.w);
+      y2 = Math.max(op.y, op.y + op.h);
+    } else {
+      var pts = op.points || [];
+      if (pts.length === 0) return null;
+      var r = op.radius || 20;
+      x1 = Infinity;
+      y1 = Infinity;
+      x2 = -Infinity;
+      y2 = -Infinity;
+      for (var i = 0; i < pts.length; i++) {
+        if (pts[i].x - r < x1) x1 = pts[i].x - r;
+        if (pts[i].y - r < y1) y1 = pts[i].y - r;
+        if (pts[i].x + r > x2) x2 = pts[i].x + r;
+        if (pts[i].y + r > y2) y2 = pts[i].y + r;
+      }
+    }
+    var cx1 = Math.max(0, Math.floor(x1));
+    var cy1 = Math.max(0, Math.floor(y1));
+    var cx2 = Math.min(maxW, Math.ceil(x2));
+    var cy2 = Math.min(maxH, Math.ceil(y2));
+    return { x: cx1, y: cy1, w: cx2 - cx1, h: cy2 - cy1 };
+  }
+
+  function roundRect(ctx, x, y, w, h, r, fill, stroke) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    if (fill) ctx.fill();
+    if (stroke) ctx.stroke();
+  }
+
+  root.LocalMaskImage = ImageRedactor;
+})(window);
