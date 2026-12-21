@@ -14,5 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Run text redactor unit tests
-        run: node tests/text-redactor.test.js
+      - name: Run unit tests
+        run: |
+          node tests/text-redactor.test.js
+          node tests/exif-inspector.test.js

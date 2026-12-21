@@ -542,5 +542,10 @@
   }
 
   ImageRedactor.inspectImageMetadata = inspectImageMetadata;
-  root.LocalMaskImage = ImageRedactor;
-})(window);
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = ImageRedactor;
+  } else {
+    root.LocalMaskImage = ImageRedactor;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

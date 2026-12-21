@@ -157,6 +157,7 @@ button {
   border-radius: 7px;
   font-size: 14px;
   font-weight: 600;
+  white-space: nowrap;
   color: var(--ink-secondary);
   transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -174,7 +175,8 @@ button {
 .topbar-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .privacy-badge {
@@ -187,6 +189,7 @@ button {
   color: var(--accent);
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .privacy-dot {
@@ -203,6 +206,7 @@ button {
   border-radius: var(--radius-sm);
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   color: var(--ink-secondary);
 }
 
@@ -260,6 +264,7 @@ button {
   background: var(--bg-surface);
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
   color: var(--ink-primary);
   transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
 }
@@ -632,7 +637,7 @@ button {
   right: 24px;
   bottom: 24px;
   background: var(--ink-primary);
-  color: #ffffff;
+  color: var(--bg-surface);
   padding: 10px 16px;
   border-radius: var(--radius-md);
   font-size: 13px;
@@ -652,6 +657,9 @@ button {
 @media (max-width: 860px) {
   .app-shell {
     padding: 14px;
+  }
+  .toolbar-divider {
+    display: none;
   }
   .text-grid {
     grid-template-columns: 1fr;

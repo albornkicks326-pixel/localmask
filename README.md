@@ -1,5 +1,7 @@
 # LocalMask
 
+**100% offline, zero-dependency browser workbench for redacting screenshots & sanitizing sensitive text (with reversible `<TAG_N>` placeholders for AI debugging).**
+
 > **Live Demo / 在线试用：** https://albornkicks326-pixel.github.io/localmask/
 
 [English](#english) | [中文说明](#中文说明)
