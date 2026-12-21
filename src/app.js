@@ -14,6 +14,8 @@
       modeMosaic: '马赛克',
       modeBlur: '高斯模糊',
       modeBlack: '纯黑遮罩',
+      modeScramble: '像素洗牌',
+      zoomFit: '适应',
       strengthLabel: '强度',
       themeDark: '深色',
       themeLight: '浅色',
@@ -25,7 +27,9 @@
       downloadBtn: '下载 PNG',
       emptyTitle: '拖入截图，或直接 Ctrl+V 粘贴图片',
       emptyDesc: '所有图像处理仅在当前浏览器 Canvas 内完成，断网也能安全使用，不上传任何像素数据。',
-      imageHint: '快捷键：B 框选 / P 画笔 · 1 马赛克 / 2 模糊 / 3 黑条 · Ctrl+Z 撤销',
+      imageHint: '快捷键：B 框选 / P 画笔 · 1 马赛克 / 2 模糊 / 3 黑条 / 4 洗牌 · Ctrl+Z 撤销',
+      exifDetected: '检测到元数据（{tags}），导出 PNG 将自动彻底剥离',
+      exifClean: '导出 PNG 不含 EXIF / GPS 元数据',
       ruleApiKey: 'API Key / 密钥',
       rulePhone: '手机号',
       ruleEmail: '邮箱',
@@ -35,9 +39,15 @@
       ruleCustom: '自定义规则',
       styleMask: '保留前后缀掩码',
       styleRedacted: '替换为 [标签]',
+      styleReversible: 'AI 可逆占位',
       customLabel: '自定义关键词 / 正则（每行一条）：',
       rawTitle: '原始文本 / 日志 / 配置',
       outputTitle: '脱敏结果（可直接复制分享）',
+      restoreTitle: 'AI 回复本地还原工作区（映射仅存于当前内存，刷新即销毁）',
+      restoreInputTitle: '粘贴含 <TAG_N> 占位符的文本 / AI 回复',
+      restoreOutputTitle: '本地还原结果',
+      copyRestoredBtn: '复制还原结果',
+      restoreCountSuffix: ' 处已还原',
       importTextBtn: '导入文件',
       downloadTextBtn: '导出 TXT',
       sampleTextBtn: '填入示例',
@@ -63,6 +73,8 @@
       modeMosaic: 'Mosaic',
       modeBlur: 'Blur',
       modeBlack: 'Blackout',
+      modeScramble: 'Scramble',
+      zoomFit: 'Fit',
       strengthLabel: 'Size',
       themeDark: 'Dark',
       themeLight: 'Light',
@@ -74,7 +86,9 @@
       downloadBtn: 'Download PNG',
       emptyTitle: 'Drop an image here, or press Ctrl+V to paste',
       emptyDesc: 'All pixels stay in your browser Canvas. Works offline with zero uploads.',
-      imageHint: 'Shortcuts: B Box / P Brush · 1 Mosaic / 2 Blur / 3 Blackout · Ctrl+Z Undo',
+      imageHint: 'Shortcuts: B Box / P Brush · 1 Mosaic / 2 Blur / 3 Blackout / 4 Scramble · Ctrl+Z Undo',
+      exifDetected: 'Metadata found ({tags}) — stripped automatically on PNG export',
+      exifClean: 'PNG export strips all EXIF/GPS metadata',
       ruleApiKey: 'API Keys / Secrets',
       rulePhone: 'Phone',
       ruleEmail: 'Email',
@@ -84,9 +98,15 @@
       ruleCustom: 'Custom',
       styleMask: 'Partial Mask',
       styleRedacted: 'Tag [REDACTED]',
+      styleReversible: 'Reversible <TAG_N>',
       customLabel: 'Custom keywords or /regex/ (one per line):',
       rawTitle: 'Raw Text / Logs / Config',
       outputTitle: 'Sanitized Output',
+      restoreTitle: 'Local Restore Workspace (Mapping lives in memory only, cleared on refresh)',
+      restoreInputTitle: 'Paste AI reply or text containing <TAG_N> tokens',
+      restoreOutputTitle: 'Restored Output',
+      copyRestoredBtn: 'Copy Restored',
+      restoreCountSuffix: ' restored',
       importTextBtn: 'Import File',
       downloadTextBtn: 'Export TXT',
       sampleTextBtn: 'Insert Sample',
@@ -128,7 +148,11 @@
   var strengthRange = document.getElementById('strength-range');
   var strengthVal = document.getElementById('strength-val');
   var imageDims = document.getElementById('image-dims');
+  var exifBadge = document.getElementById('exif-badge');
 
+  var btnZoomOut = document.getElementById('btn-zoom-out');
+  var btnZoomFit = document.getElementById('btn-zoom-fit');
+  var btnZoomIn = document.getElementById('btn-zoom-in');
   var btnCompare = document.getElementById('btn-compare');
   var btnUndo = document.getElementById('btn-undo');
   var btnRedo = document.getElementById('btn-redo');
@@ -143,6 +167,15 @@
   var redactCount = document.getElementById('redact-count');
   var ruleBreakdown = document.getElementById('rule-breakdown');
   var textFileInput = document.getElementById('text-file-input');
+  var restorePanel = document.getElementById('restore-panel');
+  var mappingList = document.getElementById('mapping-list');
+  var restoreInput = document.getElementById('restore-input');
+  var restoreOutput = document.getElementById('restore-output');
+  var restoreCount = document.getElementById('restore-count');
+  var btnCopyRestored = document.getElementById('btn-copy-restored');
+  var currentMapping = [];
+  var zoomLevel = 'fit';
+  var lastImageState = null;
   var theme = localStorage.getItem('localmask-theme') === 'dark' ? 'dark' : 'light';
 
   var redactor = new window.LocalMaskImage(canvas);
@@ -166,6 +199,39 @@
     themeToggle.textContent = theme === 'dark' ? t('themeLight') : t('themeDark');
   }
 
+  function applyZoom() {
+    if (!redactor.hasImage || zoomLevel === 'fit') {
+      canvas.style.maxWidth = '';
+      canvas.style.maxHeight = '';
+      canvas.style.width = '';
+      canvas.style.height = '';
+      btnZoomFit.textContent = t('zoomFit');
+      return;
+    }
+    canvas.style.maxWidth = 'none';
+    canvas.style.maxHeight = 'none';
+    canvas.style.width = Math.round(canvas.width * zoomLevel) + 'px';
+    canvas.style.height = Math.round(canvas.height * zoomLevel) + 'px';
+    btnZoomFit.textContent = Math.round(zoomLevel * 100) + '%';
+  }
+
+  function updateExifBadge(state) {
+    if (!state || !state.hasImage) {
+      exifBadge.hidden = true;
+      return;
+    }
+    exifBadge.hidden = false;
+    var meta = state.metadata;
+    if (meta && meta.hasMetadata) {
+      var tags = (meta.tagsFound && meta.tagsFound.length) ? meta.tagsFound.join(' / ') : 'EXIF';
+      exifBadge.textContent = t('exifDetected').replace('{tags}', tags);
+      exifBadge.classList.add('has-warning');
+    } else {
+      exifBadge.textContent = t('exifClean');
+      exifBadge.classList.remove('has-warning');
+    }
+  }
+
   function applyI18n() {
     var nodes = document.querySelectorAll('[data-i18n]');
     for (var i = 0; i < nodes.length; i++) {
@@ -173,6 +239,8 @@
       nodes[i].textContent = t(key);
     }
     applyTheme();
+    applyZoom();
+    updateExifBadge(lastImageState);
     runTextSanitize();
   }
 
@@ -204,8 +272,12 @@
 
   // Image controls
   redactor.onStateChange = function (state) {
+    lastImageState = state;
     emptyState.style.display = state.hasImage ? 'none' : 'block';
     canvas.classList.toggle('is-visible', state.hasImage);
+    btnZoomOut.disabled = !state.hasImage;
+    btnZoomFit.disabled = !state.hasImage;
+    btnZoomIn.disabled = !state.hasImage;
     btnCompare.disabled = !state.canUndo;
     btnUndo.disabled = !state.canUndo;
     btnRedo.disabled = !state.canRedo;
@@ -213,7 +285,24 @@
     btnCopyImg.disabled = !state.hasImage;
     btnDownloadImg.disabled = !state.hasImage;
     imageDims.textContent = state.hasImage ? state.width + ' × ' + state.height + ' px · ' + state.opCount + ' ops' : '';
+    applyZoom();
+    updateExifBadge(state);
   };
+
+  btnZoomOut.addEventListener('click', function () {
+    var base = zoomLevel === 'fit' ? 1 : zoomLevel;
+    zoomLevel = Math.max(0.25, Number((base - 0.25).toFixed(2)));
+    applyZoom();
+  });
+  btnZoomIn.addEventListener('click', function () {
+    var base = zoomLevel === 'fit' ? 1 : zoomLevel;
+    zoomLevel = Math.min(2.5, Number((base + 0.25).toFixed(2)));
+    applyZoom();
+  });
+  btnZoomFit.addEventListener('click', function () {
+    zoomLevel = zoomLevel === 'fit' ? 1 : 'fit';
+    applyZoom();
+  });
 
   function openFilePicker() {
     fileInput.value = '';
@@ -361,6 +450,7 @@
       else if (key === '1') selectMode('mosaic');
       else if (key === '2') selectMode('blur');
       else if (key === '3') selectMode('black');
+      else if (key === '4') selectMode('scramble');
     }
   });
 
@@ -523,6 +613,36 @@
     ruleBreakdown.classList.toggle('is-visible', hasAny);
   }
 
+  function renderMappingPanel(mapping) {
+    currentMapping = mapping || [];
+    var shouldShow = textStyle === 'reversible' && currentMapping.length > 0;
+    restorePanel.hidden = !shouldShow;
+    if (!shouldShow) {
+      mappingList.innerHTML = '';
+      restoreCount.textContent = '0' + t('restoreCountSuffix');
+      return;
+    }
+    mappingList.innerHTML = '';
+    for (var i = 0; i < currentMapping.length; i++) {
+      var pill = document.createElement('span');
+      pill.className = 'mapping-pill';
+      pill.textContent = currentMapping[i].placeholder + ' → ' + currentMapping[i].original;
+      mappingList.appendChild(pill);
+    }
+    runRestore();
+  }
+
+  function runRestore() {
+    if (!restoreInput.value || currentMapping.length === 0) {
+      restoreOutput.value = '';
+      restoreCount.textContent = '0' + t('restoreCountSuffix');
+      return;
+    }
+    var restored = window.LocalMaskText.restoreText(restoreInput.value, currentMapping);
+    restoreOutput.value = restored.output;
+    restoreCount.textContent = restored.restoredCount + t('restoreCountSuffix');
+  }
+
   function runTextSanitize() {
     var res = window.LocalMaskText.redactText(textInput.value, {
       enabledRules: getEnabledRules(),
@@ -532,6 +652,7 @@
     textOutput.value = res.output;
     redactCount.textContent = res.totalCount + t('countSuffix');
     renderRuleBreakdown(res.countsByRule);
+    renderMappingPanel(res.mapping);
   }
 
   var ruleChecks = document.querySelectorAll('[data-rule]');
@@ -552,6 +673,23 @@
 
   textInput.addEventListener('input', runTextSanitize);
   customTerms.addEventListener('input', runTextSanitize);
+  restoreInput.addEventListener('input', runRestore);
+
+  btnCopyRestored.addEventListener('click', function () {
+    if (!restoreOutput.value) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(restoreOutput.value).then(function () {
+        showToast(t('copiedToast'));
+      }).catch(function () {
+        restoreOutput.select();
+        showToast(t('copyFailToast'));
+      });
+    } else {
+      restoreOutput.select();
+      document.execCommand('copy');
+      showToast(t('copiedToast'));
+    }
+  });
 
   document.getElementById('btn-import-text').addEventListener('click', function () {
     textFileInput.value = '';
@@ -609,4 +747,8 @@
   });
 
   applyI18n();
+
+  if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
+    navigator.serviceWorker.register('./sw.js').catch(function () {});
+  }
 })();

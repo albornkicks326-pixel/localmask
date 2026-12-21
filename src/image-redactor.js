@@ -13,6 +13,7 @@
     this.redoStack = [];
     this.hasImage = false;
     this.showingOriginal = false;
+    this.metadataInfo = { hasMetadata: false, hasExif: false, hasGps: false, tagsFound: [] };
     this.onStateChange = null;
   }
 
@@ -24,12 +25,13 @@
         canRedo: this.redoStack.length > 0,
         opCount: this.operations.length,
         width: this.sourceCanvas.width,
-        height: this.sourceCanvas.height
+        height: this.sourceCanvas.height,
+        metadata: this.metadataInfo
       });
     }
   };
 
-  ImageRedactor.prototype.setSourceDrawable = function (drawable, width, height) {
+  ImageRedactor.prototype.setSourceDrawable = function (drawable, width, height, metadataInfo) {
     this.sourceCanvas.width = width;
     this.sourceCanvas.height = height;
     this.sourceCtx.clearRect(0, 0, width, height);
@@ -40,6 +42,7 @@
     this.operations = [];
     this.redoStack = [];
     this.hasImage = true;
+    this.metadataInfo = metadataInfo || { hasMetadata: false, hasExif: false, hasGps: false, tagsFound: [] };
     this.render();
     this.notify();
   };
@@ -51,12 +54,18 @@
         reject(new Error('INVALID_IMAGE'));
         return;
       }
+      var bufferPromise = typeof file.arrayBuffer === 'function'
+        ? file.arrayBuffer().then(function (buf) { return inspectImageMetadata(buf); }).catch(function () { return null; })
+        : Promise.resolve(null);
+
       var url = URL.createObjectURL(file);
       var img = new Image();
       img.onload = function () {
-        self.setSourceDrawable(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
-        URL.revokeObjectURL(url);
-        resolve();
+        bufferPromise.then(function (meta) {
+          self.setSourceDrawable(img, img.naturalWidth || img.width, img.naturalHeight || img.height, meta);
+          URL.revokeObjectURL(url);
+          resolve();
+        });
       };
       img.onerror = function () {
         URL.revokeObjectURL(url);
@@ -208,6 +217,8 @@
       this.ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
     } else if (op.mode === 'blur') {
       this.applyBlur(bounds, op.strength);
+    } else if (op.mode === 'scramble') {
+      this.applyScramble(bounds, op.strength);
     } else {
       this.applyMosaic(bounds, op.strength);
     }
@@ -294,6 +305,66 @@
         }
       }
     }
+    this.ctx.putImageData(imgData, bounds.x, bounds.y);
+  };
+
+  /**
+   * 确定性块内像素洗牌：先做局部微块乱序重排，再叠加平均色混合，防止轮廓与文字被还原
+   */
+  ImageRedactor.prototype.applyScramble = function (bounds, strength) {
+    var cell = Math.max(4, Math.min(24, Math.round((strength || 14) * 0.65)));
+    var imgData = this.ctx.getImageData(bounds.x, bounds.y, bounds.w, bounds.h);
+    var src = new Uint8ClampedArray(imgData.data);
+    var dst = imgData.data;
+
+    var cols = Math.max(1, Math.ceil(bounds.w / cell));
+    var rows = Math.max(1, Math.ceil(bounds.h / cell));
+    var totalCells = cols * rows;
+    var perm = new Array(totalCells);
+    for (var i = 0; i < totalCells; i++) perm[i] = i;
+
+    var seed = ((bounds.x * 73856093) ^ (bounds.y * 19349663) ^ (bounds.w * 83492791) ^ (bounds.h * 26544357)) >>> 0;
+    function rand() {
+      seed = (seed + 0x6D2B79F5) | 0;
+      var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+
+    // 在局部窗口内洗牌，保留区域整体色调但彻底打乱字形结构
+    for (var c = totalCells - 1; c > 0; c--) {
+      var swapIdx = Math.floor(rand() * (c + 1));
+      var tmp = perm[c];
+      perm[c] = perm[swapIdx];
+      perm[swapIdx] = tmp;
+    }
+
+    for (var r = 0; r < rows; r++) {
+      for (var col = 0; col < cols; col++) {
+        var targetCell = perm[r * cols + col];
+        var tr = Math.floor(targetCell / cols);
+        var tc = targetCell % cols;
+        var bh = Math.min(cell, bounds.h - r * cell);
+        var bw = Math.min(cell, bounds.w - col * cell);
+        var jitter = Math.round((rand() - 0.5) * 28);
+
+        for (var y = 0; y < bh; y++) {
+          var sy = Math.min(bounds.h - 1, tr * cell + y);
+          var dy = r * cell + y;
+          for (var x = 0; x < bw; x++) {
+            var sx = Math.min(bounds.w - 1, tc * cell + x);
+            var dx = col * cell + x;
+            var sIdx = (sy * bounds.w + sx) * 4;
+            var dIdx = (dy * bounds.w + dx) * 4;
+            dst[dIdx] = clampByte(src[sIdx] + jitter);
+            dst[dIdx + 1] = clampByte(src[sIdx + 1] + jitter);
+            dst[dIdx + 2] = clampByte(src[sIdx + 2] + jitter);
+            dst[dIdx + 3] = src[sIdx + 3];
+          }
+        }
+      }
+    }
+
     this.ctx.putImageData(imgData, bounds.x, bounds.y);
   };
 
@@ -398,5 +469,78 @@
     if (stroke) ctx.stroke();
   }
 
+  function clampByte(n) {
+    return n < 0 ? 0 : (n > 255 ? 255 : n);
+  }
+
+  /**
+   * 纯本地解析 JPEG 头部 APP1/APP13/COM 段，识别是否存在 EXIF/GPS 隐私元数据
+   */
+  function inspectImageMetadata(buffer) {
+    var result = { hasMetadata: false, hasExif: false, hasGps: false, tagsFound: [] };
+    if (!buffer || buffer.byteLength < 12) return result;
+    var view = new DataView(buffer);
+    if (view.getUint16(0, false) !== 0xFFD8) return result; // 非 JPEG
+
+    var offset = 2;
+    while (offset + 4 <= view.byteLength) {
+      if (view.getUint8(offset) !== 0xFF) break;
+      var marker = view.getUint8(offset + 1);
+      if (marker === 0xDA || marker === 0xD9) break; // SOS / EOI
+      if (marker === 0x00 || (marker >= 0xD0 && marker <= 0xD7)) {
+        offset += 2;
+        continue;
+      }
+      var segLen = view.getUint16(offset + 2, false);
+      if (segLen < 2 || offset + 2 + segLen > view.byteLength) break;
+
+      if (marker === 0xE1 && segLen >= 16) {
+        // Check "Exif\0\0"
+        if (view.getUint32(offset + 4, false) === 0x45786966 && view.getUint16(offset + 8, false) === 0x0000) {
+          result.hasMetadata = true;
+          result.hasExif = true;
+          if (result.tagsFound.indexOf('EXIF') === -1) result.tagsFound.push('EXIF');
+          parseTiffForGps(view, offset + 10, offset + 2 + segLen, result);
+        } else {
+          result.hasMetadata = true;
+          if (result.tagsFound.indexOf('XMP') === -1) result.tagsFound.push('XMP');
+        }
+      } else if (marker === 0xED) {
+        result.hasMetadata = true;
+        if (result.tagsFound.indexOf('IPTC') === -1) result.tagsFound.push('IPTC');
+      } else if (marker === 0xFE) {
+        result.hasMetadata = true;
+        if (result.tagsFound.indexOf('COMMENT') === -1) result.tagsFound.push('COMMENT');
+      }
+      offset += 2 + segLen;
+    }
+    return result;
+  }
+
+  function parseTiffForGps(view, tiffStart, segEnd, result) {
+    if (tiffStart + 8 > segEnd) return;
+    var endian = view.getUint16(tiffStart, false);
+    var le = endian === 0x4949;
+    if (!le && endian !== 0x4D4D) return;
+    if (view.getUint16(tiffStart + 2, le) !== 0x002A) return;
+    var ifdOffset = view.getUint32(tiffStart + 4, le);
+    var ifdStart = tiffStart + ifdOffset;
+    if (ifdStart + 2 > segEnd) return;
+
+    var entries = view.getUint16(ifdStart, le);
+    for (var i = 0; i < entries; i++) {
+      var entryOffset = ifdStart + 2 + i * 12;
+      if (entryOffset + 12 > segEnd) break;
+      var tag = view.getUint16(entryOffset, le);
+      if (tag === 0x8825) {
+        result.hasGps = true;
+        if (result.tagsFound.indexOf('GPS') === -1) result.tagsFound.push('GPS');
+      } else if (tag === 0x010F || tag === 0x0110) {
+        if (result.tagsFound.indexOf('Device') === -1) result.tagsFound.push('Device');
+      }
+    }
+  }
+
+  ImageRedactor.inspectImageMetadata = inspectImageMetadata;
   root.LocalMaskImage = ImageRedactor;
 })(window);

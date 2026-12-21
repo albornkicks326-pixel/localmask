@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { redactText, isValidLuhn } = require('../src/text-redactor.js');
+const { redactText, restoreText, isValidLuhn } = require('../src/text-redactor.js');
 
 function runTests() {
   // 1. Luhn validation
@@ -60,6 +60,25 @@ function runTests() {
     style: 'redacted'
   });
   assert.strictEqual(toggled.output, 'ip=192.168.1.1 email=[EMAIL]');
+
+  // 6. Reversible placeholder mode + lossless restore (including repeated values & $ signs)
+  const rawConfig = [
+    'primary=10.0.0.1 backup=10.0.0.2 retry=10.0.0.1',
+    'owner=dev@team.io',
+    'DB_PASSWORD=p@ss$1$word!'
+  ].join('\n');
+  const rev = redactText(rawConfig, { style: 'reversible' });
+  assert.strictEqual(rev.output, [
+    'primary=<IP_1> backup=<IP_2> retry=<IP_1>',
+    'owner=<EMAIL_1>',
+    'DB_PASSWORD=<SECRET_1>'
+  ].join('\n'));
+  assert.strictEqual(rev.mapping.length, 4);
+
+  const aiReply = 'Use <IP_1> as primary, <IP_2> as failover, notify <EMAIL_1>, pass=<SECRET_1>';
+  const restored = restoreText(aiReply, rev.mapping);
+  assert.strictEqual(restored.restoredCount, 4);
+  assert.strictEqual(restored.output, 'Use 10.0.0.1 as primary, 10.0.0.2 as failover, notify dev@team.io, pass=p@ss$1$word!');
 
   console.log('All text-redactor tests passed!');
 }

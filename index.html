@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LocalMask — 纯本地隐私打码与脱敏工具</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="theme-color" content="#0f766e" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -48,6 +51,7 @@
           <button class="btn btn-chip is-selected" type="button" data-mode="mosaic" data-i18n="modeMosaic">马赛克</button>
           <button class="btn btn-chip" type="button" data-mode="blur" data-i18n="modeBlur">高斯模糊</button>
           <button class="btn btn-chip" type="button" data-mode="black" data-i18n="modeBlack">纯黑遮罩</button>
+          <button class="btn btn-chip" type="button" data-mode="scramble" data-i18n="modeScramble">像素洗牌</button>
 
           <label class="slider-control">
             <span data-i18n="strengthLabel">强度</span>
@@ -57,6 +61,11 @@
         </div>
 
         <div class="toolbar-group">
+          <div class="zoom-group" role="group" aria-label="缩放">
+            <button id="btn-zoom-out" class="btn btn-chip" type="button" disabled title="缩小">-</button>
+            <button id="btn-zoom-fit" class="btn btn-chip" type="button" disabled data-i18n="zoomFit">适应</button>
+            <button id="btn-zoom-in" class="btn btn-chip" type="button" disabled title="放大">+</button>
+          </div>
           <button id="btn-compare" class="btn" type="button" disabled data-i18n="compareBtn">按住对比原图</button>
           <button id="btn-undo" class="btn" type="button" disabled data-i18n="undoBtn">撤销</button>
           <button id="btn-redo" class="btn" type="button" disabled data-i18n="redoBtn">重做</button>
@@ -80,7 +89,10 @@
 
       <div class="stage-footer">
         <span id="image-status" data-i18n="imageHint">提示：支持拖拽图片、Ctrl+V 粘贴截图、Ctrl+Z 撤销</span>
-        <span id="image-dims"></span>
+        <div class="footer-meta">
+          <span id="exif-badge" class="exif-pill" hidden></span>
+          <span id="image-dims"></span>
+        </div>
       </div>
     </main>
 
@@ -100,6 +112,7 @@
           <div class="toolbar-group">
             <button class="btn btn-chip is-selected" type="button" data-style="mask" data-i18n="styleMask">保留前后缀掩码</button>
             <button class="btn btn-chip" type="button" data-style="redacted" data-i18n="styleRedacted">替换为 [标签]</button>
+            <button class="btn btn-chip" type="button" data-style="reversible" data-i18n="styleReversible">AI 可逆占位</button>
           </div>
         </div>
 
@@ -136,6 +149,33 @@
           <textarea id="text-output" class="text-area" readonly></textarea>
         </div>
       </div>
+
+      <section id="restore-panel" class="restore-panel" hidden>
+        <div class="restore-header">
+          <div>
+            <h3 class="restore-title" data-i18n="restoreTitle">AI 回复本地还原工作区（映射仅存于当前内存，刷新即销毁）</h3>
+            <div id="mapping-list" class="mapping-list"></div>
+          </div>
+          <div class="toolbar-group">
+            <span id="restore-count" class="stat-pill">0 处还原</span>
+            <button id="btn-copy-restored" class="btn btn-primary btn-chip" type="button" data-i18n="copyRestoredBtn">复制还原结果</button>
+          </div>
+        </div>
+        <div class="text-grid">
+          <div class="text-card">
+            <div class="text-card-header">
+              <span class="text-card-title" data-i18n="restoreInputTitle">粘贴含 &lt;TAG_N&gt; 占位符的文本 / AI 回复</span>
+            </div>
+            <textarea id="restore-input" class="text-area restore-textarea" placeholder="例如把 AI 修复好的代码或建议粘贴到这里，自动把 &lt;IP_1&gt;、&lt;SECRET_1&gt; 还原为真实值..."></textarea>
+          </div>
+          <div class="text-card">
+            <div class="text-card-header">
+              <span class="text-card-title" data-i18n="restoreOutputTitle">本地还原结果</span>
+            </div>
+            <textarea id="restore-output" class="text-area restore-textarea" readonly></textarea>
+          </div>
+        </div>
+      </section>
     </section>
   </div>
 

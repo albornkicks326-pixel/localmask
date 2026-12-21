@@ -1,0 +1,17 @@
+{
+  "name": "LocalMask — 纯本地隐私打码与脱敏工具",
+  "short_name": "LocalMask",
+  "description": "100% offline browser tool for redacting screenshots and sanitizing sensitive text.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f1ea",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
