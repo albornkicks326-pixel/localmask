@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LocalMask — 纯本地隐私打码与脱敏工具</title>
+  <title>LocalMask — 把问题交给 AI，把隐私留在本地</title>
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#0f766e" />
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
   <div class="app-shell">
@@ -16,7 +16,7 @@
         <div class="brand-mark" aria-hidden="true">LM</div>
         <div>
           <h1 class="brand-title">LocalMask</h1>
-          <p class="brand-sub" data-i18n="subtitle">纯本地隐私打码与敏感文本脱敏工作台</p>
+          <p class="brand-sub" data-i18n="subtitle">把问题交给 AI，把隐私留在本地 · 本地隐私工作台</p>
         </div>
       </div>
 
@@ -30,10 +30,20 @@
           <span class="privacy-dot" aria-hidden="true"></span>
           <span data-i18n="offlineBadge">100% 本地处理 · 零网络请求</span>
         </span>
+        <div class="level-switch" role="group" aria-label="脱敏严格度">
+          <button class="btn btn-chip is-selected" type="button" data-level="standard" data-i18n="levelStandard">常规模式</button>
+          <button class="btn btn-chip" type="button" data-level="strict" data-i18n="levelStrict">严格模式</button>
+        </div>
+        <button id="btn-purge-all" class="btn-ghost btn-danger-ghost" type="button" data-i18n="purgeAllBtn" title="清除图片、原文、脱敏结果、AI 回复、还原结果与内存映射">清除全部数据</button>
         <button id="theme-toggle" class="btn-ghost" type="button" data-i18n="themeDark">深色</button>
         <button id="lang-toggle" class="btn-ghost" type="button">EN / 中</button>
       </div>
     </header>
+
+    <div id="onboarding-banner" class="onboarding-banner" hidden>
+      <span data-i18n="onboardingText">快速上手：1. 拖入截图或粘贴日志 → 2. 画布点选调整遮罩 / 文本高亮复核 → 3. 分享前查看隐私检查，或用 AI 可逆占位本地还原</span>
+      <button id="btn-dismiss-onboarding" class="btn-ghost btn-xs" type="button" aria-label="关闭引导">×</button>
+    </div>
 
     <!-- 图片打码模式 -->
     <main id="panel-image" class="workspace-panel is-active">
@@ -44,17 +54,18 @@
           <button id="btn-sample-img" class="btn" type="button" data-i18n="sampleImgBtn">加载示例图</button>
           <span class="toolbar-divider" aria-hidden="true"></span>
 
+          <button class="btn btn-chip" type="button" data-shape="select" data-i18n="shapeSelect">选择/调整</button>
           <button class="btn btn-chip is-selected" type="button" data-shape="box" data-i18n="shapeBox">框选矩形</button>
           <button class="btn btn-chip" type="button" data-shape="brush" data-i18n="shapeBrush">涂抹画笔</button>
           <span class="toolbar-divider" aria-hidden="true"></span>
 
           <button class="btn btn-chip is-selected" type="button" data-mode="mosaic" data-i18n="modeMosaic">马赛克</button>
           <button class="btn btn-chip" type="button" data-mode="blur" data-i18n="modeBlur">高斯模糊</button>
-          <button class="btn btn-chip" type="button" data-mode="black" data-i18n="modeBlack">纯黑遮罩</button>
+          <button class="btn btn-chip" type="button" data-mode="black" data-i18n="modeBlack">纯黑遮罩(推荐)</button>
           <button class="btn btn-chip" type="button" data-mode="scramble" data-i18n="modeScramble">像素洗牌</button>
 
-          <label class="slider-control">
-            <span data-i18n="strengthLabel">强度</span>
+          <label id="strength-control" class="slider-control">
+            <span id="strength-label" data-i18n="strengthNextLabel">下一笔强度</span>
             <input id="strength-range" type="range" min="6" max="36" value="14" />
             <span id="strength-val">14</span>
           </label>
@@ -67,11 +78,22 @@
             <button id="btn-zoom-in" class="btn btn-chip" type="button" disabled title="放大">+</button>
           </div>
           <button id="btn-compare" class="btn" type="button" disabled data-i18n="compareBtn">按住对比原图</button>
+          <button id="btn-delete-selected" class="btn" type="button" disabled data-i18n="deleteSelectedBtn">删除选中</button>
           <button id="btn-undo" class="btn" type="button" disabled data-i18n="undoBtn">撤销</button>
           <button id="btn-redo" class="btn" type="button" disabled data-i18n="redoBtn">重做</button>
           <button id="btn-clear-img" class="btn" type="button" disabled data-i18n="clearBtn">清空遮罩</button>
           <button id="btn-copy-img" class="btn" type="button" disabled data-i18n="copyImgBtn">复制图片</button>
           <button id="btn-download-img" class="btn btn-primary" type="button" disabled data-i18n="downloadBtn">下载 PNG</button>
+        </div>
+      </div>
+
+      <div id="image-security-note" class="inline-notice" data-i18n="imageRiskTip">高敏信息建议使用「纯黑遮罩」；马赛克、高斯模糊与像素洗牌仍可能保留部分视觉轮廓。</div>
+
+      <div id="replace-confirm-banner" class="restore-stale-banner" hidden>
+        <span id="replace-confirm-msg"></span>
+        <div class="toolbar-group">
+          <button id="btn-confirm-replace" class="btn btn-primary btn-chip" type="button" data-i18n="confirmReplaceBtn">确认替换</button>
+          <button id="btn-cancel-replace" class="btn btn-chip" type="button" data-i18n="cancelReplaceBtn">取消</button>
         </div>
       </div>
 
@@ -87,8 +109,10 @@
         <canvas id="redact-canvas"></canvas>
       </section>
 
+      <div id="image-privacy-check" class="privacy-check-card" hidden></div>
+
       <div class="stage-footer">
-        <span id="image-status" data-i18n="imageHint">提示：支持拖拽图片、Ctrl+V 粘贴截图、Ctrl+Z 撤销</span>
+        <span id="image-status" data-i18n="imageHint">快捷键：V 选择/拖拽 · B 框选 · P 画笔 · 1 马赛克 / 2 模糊 / 3 黑条 / 4 洗牌 · Del 删除选中 · Ctrl+Z/Y 撤销重做</span>
         <div class="footer-meta">
           <span id="exif-badge" class="exif-pill" hidden></span>
           <span id="image-dims"></span>
@@ -99,6 +123,18 @@
     <!-- 文本脱敏模式 -->
     <section id="panel-text" class="workspace-panel">
       <div class="rule-bar">
+        <div class="scenario-row">
+          <span class="scenario-label" data-i18n="scenarioLabel">场景预设：</span>
+          <div class="toolbar-group">
+            <button class="btn btn-chip" type="button" data-scenario="ai-code" data-i18n="scAiCode">AI 编程求助</button>
+            <button class="btn btn-chip" type="button" data-scenario="logs" data-i18n="scLogs">日志分享</button>
+            <button class="btn btn-chip" type="button" data-scenario="personal" data-i18n="scPersonal">个人隐私</button>
+            <button class="btn btn-chip" type="button" data-scenario="finance" data-i18n="scFinance">金融信息</button>
+            <button class="btn btn-chip" type="button" data-scenario="delivery" data-i18n="scDelivery">快递与电商</button>
+            <button class="btn btn-chip is-selected" type="button" data-scenario="custom" data-i18n="scCustom">自定义模式</button>
+          </div>
+        </div>
+
         <div class="rule-bar-top">
           <div class="rule-chips">
             <label class="rule-chip"><input type="checkbox" data-rule="apiKey" checked /> <span data-i18n="ruleApiKey">API Key / 密钥</span></label>
@@ -106,12 +142,13 @@
             <label class="rule-chip"><input type="checkbox" data-rule="email" checked /> <span data-i18n="ruleEmail">邮箱</span></label>
             <label class="rule-chip"><input type="checkbox" data-rule="idCard" checked /> <span data-i18n="ruleIdCard">身份证号</span></label>
             <label class="rule-chip"><input type="checkbox" data-rule="bankCard" checked /> <span data-i18n="ruleBankCard">银行卡号</span></label>
-            <label class="rule-chip"><input type="checkbox" data-rule="ipv4" checked /> <span data-i18n="ruleIpv4">IPv4 地址</span></label>
+            <label class="rule-chip"><input type="checkbox" data-rule="ipv4" checked /> <span data-i18n="ruleIpv4">IPv4</span></label>
+            <label class="rule-chip"><input type="checkbox" data-rule="ipv6" checked /> <span data-i18n="ruleIpv6">IPv6</span></label>
           </div>
 
           <div class="toolbar-group">
             <button class="btn btn-chip is-selected" type="button" data-style="mask" data-i18n="styleMask">保留前后缀掩码</button>
-            <button class="btn btn-chip" type="button" data-style="redacted" data-i18n="styleRedacted">替换为 [标签]</button>
+            <button class="btn btn-chip" type="button" data-style="redacted" data-i18n="styleRedacted">完整替换为 [标签]</button>
             <button class="btn btn-chip" type="button" data-style="reversible" data-i18n="styleReversible">AI 可逆占位</button>
           </div>
         </div>
@@ -120,6 +157,21 @@
           <label for="custom-terms" data-i18n="customLabel">自定义关键词 / 正则（每行一条）：</label>
           <textarea id="custom-terms" class="custom-input" placeholder="例如：内部项目代号&#10;/ORD-\d+/g"></textarea>
         </div>
+        <div id="custom-rules-status" class="custom-status-list" hidden></div>
+      </div>
+
+      <div class="diff-toolbar">
+        <div class="toolbar-group">
+          <button id="btn-view-edit" class="btn btn-chip is-selected" type="button" data-i18n="viewEditBtn">文本编辑模式</button>
+          <button id="btn-view-highlight" class="btn btn-chip" type="button" data-i18n="viewHighlightBtn">高亮对照模式</button>
+          <span id="highlight-nav" class="highlight-nav" hidden>
+            <button id="btn-prev-hit" class="btn btn-chip" type="button" data-i18n="prevHitBtn">上一处</button>
+            <span id="hit-cursor" class="hit-cursor">0 / 0</span>
+            <button id="btn-next-hit" class="btn btn-chip" type="button" data-i18n="nextHitBtn">下一处</button>
+            <span class="nav-tip" data-i18n="clickHighlightTip">点击高亮片段可单独排除或恢复</span>
+          </span>
+          <button id="btn-reset-exclusions" class="btn btn-chip" type="button" hidden data-i18n="resetExclusionsBtn">恢复已排除项</button>
+        </div>
       </div>
 
       <div class="text-grid">
@@ -127,18 +179,19 @@
           <div class="text-card-header">
             <span class="text-card-title" data-i18n="rawTitle">原始文本 / 日志 / 配置</span>
             <div class="toolbar-group">
-              <input id="text-file-input" type="file" accept=".txt,.log,.env,.json,.md,.yaml,.yml,.conf,.ini,.csv" hidden />
+              <input id="text-file-input" type="file" accept=".txt,.log,.env,.json,.toml,.yaml,.yml,.md,.conf,.ini,.csv" hidden />
               <button id="btn-import-text" class="btn btn-chip" type="button" data-i18n="importTextBtn">导入文件</button>
               <button id="btn-sample-text" class="btn btn-chip" type="button" data-i18n="sampleTextBtn">填入示例</button>
               <button id="btn-clear-text" class="btn btn-chip" type="button" data-i18n="clearTextBtn">清空</button>
             </div>
           </div>
-          <textarea id="text-input" class="text-area" placeholder="粘贴需要分享给别人或 AI 的日志、配置、报错信息..."></textarea>
+          <textarea id="text-input" class="text-area" placeholder="粘贴 JSON / YAML / TOML / .env / HTTP 请求头或报错日志..."></textarea>
+          <pre id="highlight-raw" class="highlight-pane" hidden></pre>
         </div>
 
         <div class="text-card">
           <div class="text-card-header">
-            <span class="text-card-title" data-i18n="outputTitle">脱敏结果（可直接复制分享）</span>
+            <span class="text-card-title" data-i18n="outputTitle">脱敏结果 · 分享前请检查是否仍有敏感信息</span>
             <div class="toolbar-group">
               <span id="redact-count" class="stat-pill">0 处</span>
               <button id="btn-download-text" class="btn btn-chip" type="button" data-i18n="downloadTextBtn">导出 TXT</button>
@@ -146,19 +199,31 @@
             </div>
           </div>
           <div id="rule-breakdown" class="rule-breakdown" aria-live="polite"></div>
+          <div id="text-alert-banner" class="text-alert-banner" hidden></div>
           <textarea id="text-output" class="text-area" readonly></textarea>
+          <pre id="highlight-out" class="highlight-pane" hidden></pre>
         </div>
       </div>
+
+      <div id="text-privacy-check" class="privacy-check-card" hidden></div>
 
       <section id="restore-panel" class="restore-panel" hidden>
         <div class="restore-header">
           <div>
-            <h3 class="restore-title" data-i18n="restoreTitle">AI 回复本地还原工作区（映射仅存于当前内存，刷新即销毁）</h3>
+            <h3 class="restore-title" data-i18n="restoreTitle">AI 回复本地还原工作区（映射仅存于当前内存，刷新或清空即销毁）</h3>
             <div id="mapping-list" class="mapping-list"></div>
           </div>
           <div class="toolbar-group">
+            <button id="btn-lock-mapping" class="btn btn-chip" type="button" data-i18n="lockMappingBtn">锁定当前映射</button>
             <span id="restore-count" class="stat-pill">0 处还原</span>
             <button id="btn-copy-restored" class="btn btn-primary btn-chip" type="button" data-i18n="copyRestoredBtn">复制还原结果</button>
+          </div>
+        </div>
+        <div id="restore-stale-banner" class="restore-stale-banner" hidden>
+          <span data-i18n="restoreStaleMsg">原文或脱敏映射已变化，为防止把新任务数据错误套用到旧 AI 回复，已暂停自动还原。</span>
+          <div class="toolbar-group">
+            <button id="btn-rerun-restore" class="btn btn-chip" type="button" data-i18n="rerunRestoreBtn">用当前映射重新还原</button>
+            <button id="btn-clear-restore" class="btn btn-chip" type="button" data-i18n="clearRestoreBtn">清空旧回复</button>
           </div>
         </div>
         <div class="text-grid">
@@ -181,8 +246,8 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="src/text-redactor.js?v=5"></script>
-  <script defer src="src/image-redactor.js?v=5"></script>
-  <script defer src="src/app.js?v=5"></script>
+  <script defer src="src/text-redactor.js?v=6"></script>
+  <script defer src="src/image-redactor.js?v=6"></script>
+  <script defer src="src/app.js?v=6"></script>
 </body>
 </html>

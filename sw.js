@@ -1,11 +1,11 @@
-const CACHE_NAME = 'localmask-static-v5';
+const CACHE_NAME = 'localmask-static-v6';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=5',
-  './src/text-redactor.js?v=5',
-  './src/image-redactor.js?v=5',
-  './src/app.js?v=5',
+  './styles.css?v=6',
+  './src/text-redactor.js?v=6',
+  './src/image-redactor.js?v=6',
+  './src/app.js?v=6',
   './assets/icon.svg',
   './manifest.webmanifest'
 ];
@@ -29,7 +29,6 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // 网络优先：有网时拉取最新版本并更新缓存，断网时回退本地缓存
   event.respondWith(
     fetch(event.request)
       .then((resp) => {

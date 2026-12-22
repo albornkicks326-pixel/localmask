@@ -1,6 +1,9 @@
 # LocalMask
 
-**100% offline, zero-dependency browser workbench for redacting screenshots & sanitizing sensitive text (with reversible `<TAG_N>` placeholders for AI debugging).**
+**把问题交给 AI，把隐私留在本地。**  
+**Share the problem. Keep your secrets local.**
+
+面向 AI 时代的纯本地隐私保护工作台 —— 零后端、零第三方 CDN、零埋点、零构建依赖，直接在浏览器本地完成截图打码、日志与配置文件脱敏，以及 AI 协作中的可逆隐私替换。
 
 > **Live Demo / 在线试用：** https://albornkicks326-pixel.github.io/localmask/
 
@@ -8,11 +11,27 @@
 
 ---
 
+## 为什么做 LocalMask？（AI 协作完整流程）
+
+当你把报错日志、`.env` 或 JSON 配置发给 AI 排查时，直接用 `[IP]` 或 `****` 替换会丢失两台主机或两个变量的关联；如果用 LocalMask 的 **AI 可逆占位模式**：
+
+```text
+原始报错日志 / JSON / .env
+        ↓
+LocalMask 自动脱敏（相同敏感值映射为同一编号，如 <IP_1> / <SECRET_1>）
+        ↓
+复制脱敏内容给 AI 排查
+        ↓
+获取 AI 修复建议（仍带 <IP_1> / <SECRET_1>）
+        ↓
+LocalMask 本地还原工作区（映射仅存内存，防跨任务串用）
+        ↓
+获得可直接使用的真实修复内容
+```
+
+---
+
 ## 中文说明
-
-**LocalMask** 是一个 **100% 纯本地运行、零网络请求、零构建依赖** 的隐私打码与文本脱敏小工具。
-
-无论是截图发群求助、晒账单/快递单，还是把报错日志和 `.env` 配置发给同事或 AI，都可以直接用它快速隐藏敏感信息——所有数据都在你自己的浏览器内完成处理，断网也能安全使用。
 
 ### 界面预览
 
@@ -20,65 +39,56 @@
 
 ![文本脱敏工作台预览](assets/preview-text.png)
 
-### 核心特性
+### 核心能力
 
-- **图片隐私打码（Canvas 本地处理）**
-  - 支持拖拽文件、点击上传或 `Ctrl+V` 直接粘贴剪贴板截图
-  - 提供 **框选矩形（`B`）** 与 **自由涂抹画笔（`P`）**（带画笔半径实时光标圈）
-  - 支持 **马赛克（`1`）/ 高斯模糊（`2`）/ 纯黑遮罩（`3`）/ 像素洗牌（`4`）** 四种模式与强度调节
-  - 支持 **画布缩放（适应 / 放大 / 缩小）**、**按住对比原图**、无损 **撤销（`Ctrl+Z`）/ 重做（`Ctrl+Y`）/ 清空遮罩**
-  - 内置本地 **JPEG EXIF / GPS 元数据检测**，导出全新 PNG 时自动彻底剥离元数据
-  - 内置“加载示例图”按钮，点开即可零门槛试用
-- **敏感文本自动脱敏**
-  - 自动识别 **API Key / Token / 凭证**：支持 `sk-`、`ghp_`、`AKIA`、`AIza`、JWT、`Bearer`、PEM 私钥块、URL 内嵌密码（`https://user:pass@host`）及带前缀环境变量（如 `OPENAI_API_KEY=`、`DB_PASSWORD=`）
-  - 自动识别 **手机号**、**邮箱**、**身份证号**、**银行卡号（含 Luhn 校验）**、**IPv4 地址**
-  - 实时展示 **分规则命中统计明细**，支持 **保留前后缀掩码**、**标签替换** 与 **AI 可逆占位（`<TAG_N>`）** 三种风格
-  - **AI 协作可逆还原工作区**：相同敏感值映射为同一编号（如 `<IP_1>`），将 AI 回复贴回还原框即可一键本地还原（映射仅存内存）
-  - 支持自定义关键词和 `/正则表达式/`（每行一条）、导入本地 `.txt / .log / .env` 文件及导出脱敏 `.txt`
-- **极简与隐私**
-  - 零第三方 CDN、零埋点、零后端服务器，支持 **离线 PWA 安装**（可安装为桌面独立小应用）
-  - 支持 **浅色 / 深色主题** 切换与 **中英文界面** 一键切换
+1. **图片快速打码（100% Canvas 本地处理）**
+   - 支持拖拽、选择图片或 `Ctrl+V` 直接粘贴截图，切图时自动提醒未导出的遮罩修改；
+   - **可编辑遮罩对象**：支持切换「选择/调整（`V`）」，直接点选、移动、四角拖拽缩放、修改类型与强度或按 `Del` 删除单个遮罩；
+   - 提供 **纯黑遮罩（高敏推荐，`3`）**、**马赛克（`1`）**、**高斯模糊（`2`）**、**像素洗牌（`4`）** 四种模式（纯黑模式下自动隐藏无效强度滑块）；
+   - 支持 **画布缩放（`-` / `适应` / `+`）**、**按住对比原图**、无损 **撤销（`Ctrl+Z`）/ 重做（`Ctrl+Y`）**；
+   - 内置 **JPEG EXIF / GPS 元数据本地检测**，导出全新 PNG 时自动彻底剥离设备与定位元数据。
 
-### 快速使用
+2. **结构化文本与配置文件脱敏**
+   - 全面识别 **JSON、YAML、TOML、`.env`、HTTP 请求头（`Authorization` / `Cookie` / `Set-Cookie`）、URL 查询参数（精准截断，保留 `&page=2` 等普通参数）与数据库连接串** 中的敏感字段；
+   - 自动识别 **API Key / Token / JWT / PEM 私钥块**、**手机号**、**邮箱**、**身份证号**、**银行卡号（Luhn 校验）**、**IPv4（自动排除 `v1.2.3.4` 版本号/日期误判）** 与 **IPv6**；
+   - **高亮对照模式**：左右双栏 XSS 安全高亮对比、同步滚动、上/下一处命中导航、点击规则标签定位，以及点击高亮片段**单独排除/恢复误判项**；
+   - **自定义正则安全校验**：提供逐行语法报错、ReDoS 卡顿保护与每条规则命中次数统计；
+   - **AI 可逆占位与跨任务隔离**：自动检测并避让原文已有 `<TAG_N>` 占位符防止冲突；清空或任务切换时严格隔离旧工单回复，支持锁定当前映射及顶部 **一键清除全部数据**。
 
-1. **直接在线试用**：访问 [LocalMask GitHub Pages](https://albornkicks326-pixel.github.io/localmask/)。
-2. **完全离线使用**：下载仓库后，直接用浏览器双击打开 [index.html](index.html) 即可使用。
+3. **严格模式、场景预设与分享前隐私检查**
+   - 顶栏一键切换 **常规模式**（马赛克 + 掩码）与 **严格模式**（纯黑遮罩 + 完整 `[标签]` 替换）；
+   - 提供 **AI 编程求助、日志分享、个人隐私、金融信息、快递与电商、自定义模式** 六大场景预设；
+   - 在复制和导出前展示 **分享前隐私检查**（仅报告已核实处理的项目与潜在告警）。
 
-### 运行测试
+4. **轻量化与离线 PWA**
+   - 零外部请求、支持中英文与深浅色主题切换、支持离线 PWA 安装；
+   - 离线 OCR 智能打码可行性与扩展架构见 [docs/local-ocr-architecture.md](docs/local-ocr-architecture.md)。
+
+### 快速使用与测试
+
+- **在线试用**：访问 https://albornkicks326-pixel.github.io/localmask/
+- **离线打开**：下载仓库后双击 [index.html](index.html) 即可在本地浏览器直接运行。
+- **运行自动化测试**：
 
 ```bash
 node tests/text-redactor.test.js
-```
-
-### 目录结构
-
-```text
-.
-├── .github/workflows/ci.yml  # GitHub Actions 自动单元测试
-├── assets/                   # README 预览截图
-├── index.html                # 页面入口
-├── styles.css                # 浅色/深色主题与界面样式
-├── src/
-│   ├── text-redactor.js      # 文本敏感信息识别与脱敏引擎
-│   ├── image-redactor.js     # Canvas 图像打码与撤销栈
-│   └── app.js                # 页面交互、快捷键与中英文文案
-├── tests/
-│   └── text-redactor.test.js
-├── LICENSE
-└── README.md
+node tests/exif-inspector.test.js
 ```
 
 ---
 
 ## English
 
-**LocalMask** is a **100% offline, zero-dependency, zero-network-call** browser tool for redacting sensitive details in screenshots and text snippets.
+**Share the problem. Keep your secrets local.**
 
-### Features
+**LocalMask** is a **100% offline, zero-backend, zero-dependency** local privacy workbench for redacting screenshots, logs, and config files before sharing with teammates or AI assistants.
 
-- **Image Redaction**: Drag & drop or paste (`Ctrl+V`) screenshots, redact via **Box (`B`)** or **Brush (`P`)** with live brush cursor ring using **Mosaic (`1`)**, **Blur (`2`)**, **Blackout (`3`)**, or **Scramble (`4`)**, **Zoom**, **Hold to Compare** original pixels, lossless **Undo/Redo** (`Ctrl+Z` / `Ctrl+Y`), local **EXIF/GPS metadata check**, and clean **PNG Export**.
-- **Text Sanitization**: Automatically detects **API Keys/Secrets**, **Env Vars (`DB_PASSWORD=...`)**, **JWTs**, **PEM Private Keys**, **URL credentials**, **Phone Numbers**, **Emails**, **National IDs**, **Bank Cards (Luhn-checked)**, **IPv4 addresses**, plus custom keywords or `/regex/` patterns with **Reversible `<TAG_N>` Mode + Local Restore**, per-rule breakdown, and `.txt/.log/.env` import/export.
-- **Zero Setup & PWA**: Light/Dark theme, EN/ZH toggle, offline PWA installable, pure HTML/CSS/JS—works directly via `file://` or on **GitHub Pages**.
+### Key Features
+
+- **Interactive Image Redaction**: Drag & drop or paste (`Ctrl+V`) screenshots; draw **Boxes (`B`)** or **Brush (`P`)** strokes, or switch to **Select (`V`)** to move, corner-resize, re-style, or delete (`Del`) individual masks. Includes **Blackout (`3`, recommended for high-sensitivity data)**, **Mosaic (`1`)**, **Blur (`2`)**, and **Scramble (`4`)**, **Zoom**, **Hold to Compare**, lossless **Undo/Redo**, and local **JPEG EXIF/GPS detection** (stripped automatically on PNG export).
+- **Structured & Unstructured Text Sanitization**: Redacts secrets across **JSON, YAML, TOML, `.env`, HTTP headers, Cookies, DB connection strings, and URL query parameters** (preserving unrelated parameters), plus **PEM keys, JWTs, Phones, Emails, National IDs, Luhn-checked Bank Cards, IPv4 (version-safe), and IPv6**.
+- **Safe Highlight Diff & Reversible AI Mode**: Side-by-side XSS-safe highlight comparison with synchronized scrolling, prev/next hit navigation, click-to-exclude false positives, collision-free deterministic `<TAG_N>` placeholders, cross-task restore isolation, **Standard / Strict** presets, 6 **Scenario Presets**, and a **Pre-Share Privacy Check**.
+- **Zero Setup & Offline PWA**: Light/Dark theme, EN/ZH toggle, pure HTML/CSS/JS—works directly via `file://` or on **GitHub Pages**.
 
 ### License
 

@@ -1,8 +1,32 @@
 (function (root) {
   'use strict';
 
+  function cloneOp(op) {
+    var copy = {
+      shape: op.shape,
+      mode: op.mode,
+      strength: op.strength
+    };
+    if (op.shape === 'box') {
+      copy.x = op.x;
+      copy.y = op.y;
+      copy.w = op.w;
+      copy.h = op.h;
+    } else {
+      copy.radius = op.radius;
+      copy.points = (op.points || []).map(function (pt) {
+        return { x: pt.x, y: pt.y };
+      });
+    }
+    return copy;
+  }
+
+  function cloneOps(ops) {
+    return (ops || []).map(cloneOp);
+  }
+
   /**
-   * 负责 Canvas 图像加载、无损操作栈（撤销/重做）与马赛克/模糊/黑条渲染
+   * 负责 Canvas 图像加载、无损历史栈（新增/移动/缩放/改属性/删除的撤销与重做）与打码渲染
    */
   function ImageRedactor(canvas) {
     this.canvas = canvas;
@@ -10,8 +34,11 @@
     this.sourceCanvas = document.createElement('canvas');
     this.sourceCtx = this.sourceCanvas.getContext('2d', { willReadFrequently: true });
     this.operations = [];
+    this.undoStack = [];
     this.redoStack = [];
+    this.selectedIndex = -1;
     this.hasImage = false;
+    this.dirtyExport = false;
     this.showingOriginal = false;
     this.metadataInfo = { hasMetadata: false, hasExif: false, hasGps: false, tagsFound: [] };
     this.onStateChange = null;
@@ -19,16 +46,27 @@
 
   ImageRedactor.prototype.notify = function () {
     if (typeof this.onStateChange === 'function') {
+      var selectedOp = (this.selectedIndex >= 0 && this.selectedIndex < this.operations.length)
+        ? this.operations[this.selectedIndex]
+        : null;
       this.onStateChange({
         hasImage: this.hasImage,
-        canUndo: this.operations.length > 0,
+        canUndo: this.undoStack.length > 0,
         canRedo: this.redoStack.length > 0,
         opCount: this.operations.length,
+        selectedIndex: this.selectedIndex,
+        selectedOp: selectedOp,
+        dirtyExport: this.dirtyExport,
         width: this.sourceCanvas.width,
         height: this.sourceCanvas.height,
         metadata: this.metadataInfo
       });
     }
+  };
+
+  ImageRedactor.prototype.pushSnapshot = function (snapshot) {
+    this.undoStack.push(snapshot || cloneOps(this.operations));
+    this.redoStack = [];
   };
 
   ImageRedactor.prototype.setSourceDrawable = function (drawable, width, height, metadataInfo) {
@@ -40,8 +78,12 @@
     this.canvas.width = width;
     this.canvas.height = height;
     this.operations = [];
+    this.undoStack = [];
     this.redoStack = [];
+    this.selectedIndex = -1;
     this.hasImage = true;
+    this.dirtyExport = false;
+    this.showingOriginal = false;
     this.metadataInfo = metadataInfo || { hasMetadata: false, hasExif: false, hasGps: false, tagsFound: [] };
     this.render();
     this.notify();
@@ -50,7 +92,9 @@
   ImageRedactor.prototype.loadFile = function (file) {
     var self = this;
     return new Promise(function (resolve, reject) {
-      if (!file || !file.type || file.type.indexOf('image/') !== 0) {
+      var isImageMime = file && file.type && file.type.indexOf('image/') === 0;
+      var isImageExt = file && /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(file.name || '');
+      if (!file || (!isImageMime && !isImageExt)) {
         reject(new Error('INVALID_IMAGE'));
         return;
       }
@@ -76,7 +120,7 @@
   };
 
   /**
-   * 纯本地生成一张模拟账单/配置截图，方便首次访问直接试用
+   * 纯本地生成模拟账单/配置截图示例
    */
   ImageRedactor.prototype.loadSampleImage = function () {
     var sample = document.createElement('canvas');
@@ -89,20 +133,17 @@
     sctx.fillStyle = '#F6F4EF';
     sctx.fillRect(0, 0, w, h);
 
-    // Card frame
     sctx.fillStyle = '#FFFFFF';
     sctx.strokeStyle = '#DCD8CE';
     sctx.lineWidth = 2;
     roundRect(sctx, 48, 42, w - 96, h - 84, 16, true, true);
 
-    // Top banner
     sctx.fillStyle = '#18181B';
     sctx.fillRect(48, 42, w - 96, 68);
     sctx.fillStyle = '#F6F4EF';
     sctx.font = 'bold 22px system-ui, sans-serif';
     sctx.fillText('DEMO · 服务凭证与账号信息截图示例', 80, 84);
 
-    // Rows
     var rows = [
       ['账户邮箱 Email', 'alex.chen@example.com'],
       ['绑定手机 Phone', '+86 138-0013-8000'],
@@ -137,31 +178,161 @@
 
   ImageRedactor.prototype.addOperation = function (op) {
     if (!this.hasImage) return;
-    this.operations.push(op);
-    this.redoStack = [];
+    this.pushSnapshot();
+    this.operations.push(cloneOp(op));
+    this.selectedIndex = -1;
+    this.dirtyExport = true;
     this.render();
     this.notify();
   };
 
+  ImageRedactor.prototype.commitMutationSnapshot = function (beforeOps) {
+    this.pushSnapshot(beforeOps);
+    this.dirtyExport = true;
+    this.render();
+    this.notify();
+  };
+
+  ImageRedactor.prototype.cloneCurrentOperations = function () {
+    return cloneOps(this.operations);
+  };
+
+  ImageRedactor.prototype.selectIndex = function (idx) {
+    var next = (idx >= 0 && idx < this.operations.length) ? idx : -1;
+    if (this.selectedIndex === next) return;
+    this.selectedIndex = next;
+    this.render();
+    this.notify();
+  };
+
+  ImageRedactor.prototype.hitTestOperation = function (x, y) {
+    var tol = Math.max(6, Math.round(this.canvas.width / 140));
+    for (var i = this.operations.length - 1; i >= 0; i--) {
+      var op = this.operations[i];
+      if (op.shape === 'box') {
+        var x1 = Math.min(op.x, op.x + op.w) - tol;
+        var y1 = Math.min(op.y, op.y + op.h) - tol;
+        var x2 = Math.max(op.x, op.x + op.w) + tol;
+        var y2 = Math.max(op.y, op.y + op.h) + tol;
+        if (x >= x1 && x <= x2 && y >= y1 && y <= y2) return i;
+      } else {
+        var pts = op.points || [];
+        var r = (op.radius || 20) + tol;
+        for (var j = 0; j < pts.length; j++) {
+          if (Math.hypot(x - pts[j].x, y - pts[j].y) <= r) return i;
+        }
+      }
+    }
+    return -1;
+  };
+
+  ImageRedactor.prototype.hitTestHandle = function (x, y) {
+    if (this.selectedIndex < 0 || this.selectedIndex >= this.operations.length) return null;
+    var op = this.operations[this.selectedIndex];
+    if (op.shape !== 'box') return null;
+
+    var x1 = Math.min(op.x, op.x + op.w);
+    var y1 = Math.min(op.y, op.y + op.h);
+    var x2 = Math.max(op.x, op.x + op.w);
+    var y2 = Math.max(op.y, op.y + op.h);
+    var hr = Math.max(12, Math.round(this.canvas.width / 70));
+
+    var handles = [
+      { id: 'nw', hx: x1, hy: y1 },
+      { id: 'ne', hx: x2, hy: y1 },
+      { id: 'sw', hx: x1, hy: y2 },
+      { id: 'se', hx: x2, hy: y2 }
+    ];
+    for (var i = 0; i < handles.length; i++) {
+      if (Math.abs(x - handles[i].hx) <= hr && Math.abs(y - handles[i].hy) <= hr) {
+        return handles[i].id;
+      }
+    }
+    return null;
+  };
+
+  ImageRedactor.prototype.updateSelected = function (patch) {
+    if (this.selectedIndex < 0 || this.selectedIndex >= this.operations.length) return false;
+    var op = this.operations[this.selectedIndex];
+    var changed = false;
+    if (patch.mode && patch.mode !== op.mode) changed = true;
+    if (typeof patch.strength === 'number' && patch.strength !== op.strength) changed = true;
+    if (!changed) return false;
+
+    this.pushSnapshot();
+    if (patch.mode) op.mode = patch.mode;
+    if (typeof patch.strength === 'number') op.strength = patch.strength;
+    this.dirtyExport = true;
+    this.render();
+    this.notify();
+    return true;
+  };
+
+  ImageRedactor.prototype.deleteSelected = function () {
+    if (this.selectedIndex < 0 || this.selectedIndex >= this.operations.length) return false;
+    this.pushSnapshot();
+    this.operations.splice(this.selectedIndex, 1);
+    this.selectedIndex = -1;
+    this.dirtyExport = this.operations.length > 0;
+    this.render();
+    this.notify();
+    return true;
+  };
+
   ImageRedactor.prototype.undo = function () {
-    if (this.operations.length === 0) return;
-    this.redoStack.push(this.operations.pop());
+    if (this.undoStack.length === 0) return;
+    this.redoStack.push(cloneOps(this.operations));
+    this.operations = this.undoStack.pop();
+    if (this.selectedIndex >= this.operations.length) {
+      this.selectedIndex = this.operations.length - 1;
+    }
+    this.dirtyExport = this.operations.length > 0;
     this.render();
     this.notify();
   };
 
   ImageRedactor.prototype.redo = function () {
     if (this.redoStack.length === 0) return;
-    this.operations.push(this.redoStack.pop());
+    this.undoStack.push(cloneOps(this.operations));
+    this.operations = this.redoStack.pop();
+    if (this.selectedIndex >= this.operations.length) {
+      this.selectedIndex = this.operations.length - 1;
+    }
+    this.dirtyExport = this.operations.length > 0;
     this.render();
     this.notify();
   };
 
   ImageRedactor.prototype.clearOperations = function () {
     if (this.operations.length === 0) return;
+    this.pushSnapshot();
     this.operations = [];
-    this.redoStack = [];
+    this.selectedIndex = -1;
+    this.dirtyExport = false;
     this.render();
+    this.notify();
+  };
+
+  ImageRedactor.prototype.markExported = function () {
+    this.dirtyExport = false;
+    this.notify();
+  };
+
+  ImageRedactor.prototype.purgeAll = function () {
+    this.sourceCtx.clearRect(0, 0, this.sourceCanvas.width, this.sourceCanvas.height);
+    this.sourceCanvas.width = 1;
+    this.sourceCanvas.height = 1;
+    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    this.canvas.width = 1;
+    this.canvas.height = 1;
+    this.operations = [];
+    this.undoStack = [];
+    this.redoStack = [];
+    this.selectedIndex = -1;
+    this.hasImage = false;
+    this.dirtyExport = false;
+    this.showingOriginal = false;
+    this.metadataInfo = { hasMetadata: false, hasExif: false, hasGps: false, tagsFound: [] };
     this.notify();
   };
 
@@ -185,6 +356,9 @@
       if (previewOp) {
         this.applyOperation(previewOp, true);
       }
+      if (this.selectedIndex >= 0 && this.selectedIndex < this.operations.length && !previewOp) {
+        this.drawSelectionOverlay(this.operations[this.selectedIndex]);
+      }
     }
 
     if (hoverCursor && !this.showingOriginal) {
@@ -202,6 +376,42 @@
       this.ctx.stroke();
       this.ctx.restore();
     }
+  };
+
+  ImageRedactor.prototype.drawSelectionOverlay = function (op) {
+    var bounds = getOperationBounds(op, this.canvas.width, this.canvas.height);
+    if (!bounds) return;
+    var ctx = this.ctx;
+    var lw = Math.max(2, Math.round(this.canvas.width / 420));
+
+    ctx.save();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = lw + 1.5;
+    ctx.strokeRect(bounds.x, bounds.y, bounds.w, bounds.h);
+
+    ctx.strokeStyle = '#0f766e';
+    ctx.lineWidth = lw;
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(bounds.x, bounds.y, bounds.w, bounds.h);
+    ctx.setLineDash([]);
+
+    if (op.shape === 'box') {
+      var hs = Math.max(8, Math.round(this.canvas.width / 95));
+      var corners = [
+        [bounds.x, bounds.y],
+        [bounds.x + bounds.w, bounds.y],
+        [bounds.x, bounds.y + bounds.h],
+        [bounds.x + bounds.w, bounds.y + bounds.h]
+      ];
+      for (var i = 0; i < corners.length; i++) {
+        ctx.fillStyle = '#0f766e';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(1.5, lw * 0.75);
+        ctx.fillRect(corners[i][0] - hs / 2, corners[i][1] - hs / 2, hs, hs);
+        ctx.strokeRect(corners[i][0] - hs / 2, corners[i][1] - hs / 2, hs, hs);
+      }
+    }
+    ctx.restore();
   };
 
   ImageRedactor.prototype.applyOperation = function (op, isPreview) {
@@ -308,9 +518,6 @@
     this.ctx.putImageData(imgData, bounds.x, bounds.y);
   };
 
-  /**
-   * 确定性块内像素洗牌：先做局部微块乱序重排，再叠加平均色混合，防止轮廓与文字被还原
-   */
   ImageRedactor.prototype.applyScramble = function (bounds, strength) {
     var cell = Math.max(4, Math.min(24, Math.round((strength || 14) * 0.65)));
     var imgData = this.ctx.getImageData(bounds.x, bounds.y, bounds.w, bounds.h);
@@ -331,7 +538,6 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     }
 
-    // 在局部窗口内洗牌，保留区域整体色调但彻底打乱字形结构
     for (var c = totalCells - 1; c > 0; c--) {
       var swapIdx = Math.floor(rand() * (c + 1));
       var tmp = perm[c];
@@ -383,7 +589,6 @@
     off.height = sh;
     var octx = off.getContext('2d');
 
-    // 先扩展边缘再做模糊，避免选区边界出现半透明黑边
     if (typeof octx.filter === 'string') {
       octx.filter = 'blur(' + blurPx + 'px)';
       octx.drawImage(this.canvas, sx, sy, sw, sh, 0, 0, sw, sh);
@@ -473,20 +678,17 @@
     return n < 0 ? 0 : (n > 255 ? 255 : n);
   }
 
-  /**
-   * 纯本地解析 JPEG 头部 APP1/APP13/COM 段，识别是否存在 EXIF/GPS 隐私元数据
-   */
   function inspectImageMetadata(buffer) {
     var result = { hasMetadata: false, hasExif: false, hasGps: false, tagsFound: [] };
     if (!buffer || buffer.byteLength < 12) return result;
     var view = new DataView(buffer);
-    if (view.getUint16(0, false) !== 0xFFD8) return result; // 非 JPEG
+    if (view.getUint16(0, false) !== 0xFFD8) return result;
 
     var offset = 2;
     while (offset + 4 <= view.byteLength) {
       if (view.getUint8(offset) !== 0xFF) break;
       var marker = view.getUint8(offset + 1);
-      if (marker === 0xDA || marker === 0xD9) break; // SOS / EOI
+      if (marker === 0xDA || marker === 0xD9) break;
       if (marker === 0x00 || (marker >= 0xD0 && marker <= 0xD7)) {
         offset += 2;
         continue;
@@ -495,7 +697,6 @@
       if (segLen < 2 || offset + 2 + segLen > view.byteLength) break;
 
       if (marker === 0xE1 && segLen >= 16) {
-        // Check "Exif\0\0"
         if (view.getUint32(offset + 4, false) === 0x45786966 && view.getUint16(offset + 8, false) === 0x0000) {
           result.hasMetadata = true;
           result.hasExif = true;
